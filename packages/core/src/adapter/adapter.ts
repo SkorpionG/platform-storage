@@ -178,10 +178,10 @@ export function defineSyncAdapter<Wire>(
     serializer: definition.serializer,
 
     getSync: (key) => definition.getSync(key),
-    setSync: (key, value) => {
+    setSync: (key, value): void => {
       definition.setSync(key, value);
     },
-    removeSync: (key) => {
+    removeSync: (key): void => {
       definition.removeSync(key);
     },
 
@@ -205,7 +205,7 @@ export function defineSyncAdapter<Wire>(
     ...(setManySync === undefined
       ? {}
       : {
-          setManySync: (entries: ReadonlyMap<string, Wire>) => {
+          setManySync: (entries: ReadonlyMap<string, Wire>): void => {
             setManySync.call(definition, entries);
           },
           setMany: (entries: ReadonlyMap<string, Wire>) =>
@@ -216,7 +216,7 @@ export function defineSyncAdapter<Wire>(
     ...(removeManySync === undefined
       ? {}
       : {
-          removeManySync: (keys: ReadonlyArray<string>) => {
+          removeManySync: (keys: ReadonlyArray<string>): void => {
             removeManySync.call(definition, keys);
           },
           removeMany: (keys: ReadonlyArray<string>) =>
@@ -240,7 +240,7 @@ export function defineSyncAdapter<Wire>(
     ...(clearSync === undefined
       ? {}
       : {
-          clearSync: () => {
+          clearSync: (): void => {
             clearSync.call(definition);
           },
           clear: () =>

@@ -42,7 +42,7 @@ catalog:
   oxfmt: ^0.77.0
   # What the real-browser suite in the Vite example runs on.
   "@playwright/test": ^1.65.0
-  oxlint: ^1.81.0
+  oxlint: ^1.96.0
   # Renders the schema module with syntax highlighting in the browser demos. Small, and themed through the same tokens as everything else.
   prism-react-renderer: ^2.4.1
   publint: ^0.3.24

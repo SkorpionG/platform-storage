@@ -207,4 +207,4 @@ No package sets `publishConfig.provenance`, because npm issues a provenance stat
 
 ## Deferred work
 
-`ROADMAP.md` records what is deferred and the direction each item would take. It stays deliberately short of a specification: an entry says what the thing is and what makes it awkward, not what its API will be, so that nothing there reads as a promise. When scope is cut, add it there rather than leaving it in a conversation or a local note, and remove an entry in the change that ships it.
+`ROADMAP.md` records what is deferred and the direction each item would take. It stays deliberately short of a specification: an entry says what the thing is and what makes it awkward, not what its API will be, so that nothing there reads as a promise. A larger entry may also list the code it touches and the decisions still open, each written as a question with its options rather than an answer, so the work can be picked up from the repository alone. When scope is cut, add it there rather than leaving it in a conversation or a local note, and remove an entry in the change that ships it.

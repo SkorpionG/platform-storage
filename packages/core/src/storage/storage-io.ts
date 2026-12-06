@@ -54,12 +54,14 @@ function withBatches(
     keys:
       keys === undefined
         ? undefined
-        : () => callAdapter(adapter, STORAGE_OPERATION.Keys, undefined, report, keys),
+        : (): MaybePromise<ReadonlyArray<string>> =>
+            callAdapter(adapter, STORAGE_OPERATION.Keys, undefined, report, keys),
     clear:
       clear === undefined
         ? undefined
-        : () => callAdapter(adapter, STORAGE_OPERATION.Clear, undefined, report, clear),
-    getMany: (physicalKeys) => {
+        : (): MaybePromise<void> =>
+            callAdapter(adapter, STORAGE_OPERATION.Clear, undefined, report, clear),
+    getMany: (physicalKeys): MaybePromise<ReadonlyMap<string, unknown>> => {
       if (physicalKeys.length === 0) return new Map();
 
       if (getMany !== undefined) {
@@ -78,7 +80,7 @@ function withBatches(
         new Map<string, unknown>(),
       );
     },
-    setMany: (entries) => {
+    setMany: (entries): MaybePromise<void> => {
       if (entries.size === 0) return undefined;
 
       if (setMany !== undefined) {
@@ -92,7 +94,7 @@ function withBatches(
         undefined,
       );
     },
-    removeMany: (physicalKeys) => {
+    removeMany: (physicalKeys): MaybePromise<void> => {
       if (physicalKeys.length === 0) return undefined;
 
       if (removeMany !== undefined) {
@@ -143,11 +145,21 @@ export function createAsyncIo(adapter: StorageAdapter<unknown>, report: ReportEr
       },
     },
     {
-      getMany: getMany === undefined ? undefined : (names) => getMany.call(adapter, names),
-      setMany: setMany === undefined ? undefined : (entries) => setMany.call(adapter, entries),
-      removeMany: removeMany === undefined ? undefined : (names) => removeMany.call(adapter, names),
-      keys: keys === undefined ? undefined : () => keys.call(adapter),
-      clear: clear === undefined ? undefined : () => clear.call(adapter),
+      getMany:
+        getMany === undefined
+          ? undefined
+          : (names): Promise<ReadonlyMap<string, unknown>> => getMany.call(adapter, names),
+      setMany:
+        setMany === undefined
+          ? undefined
+          : (entries): Promise<void> => setMany.call(adapter, entries),
+      removeMany:
+        removeMany === undefined
+          ? undefined
+          : (names): Promise<void> => removeMany.call(adapter, names),
+      keys:
+        keys === undefined ? undefined : (): Promise<ReadonlyArray<string>> => keys.call(adapter),
+      clear: clear === undefined ? undefined : (): Promise<void> => clear.call(adapter),
     },
   );
 }
@@ -185,24 +197,28 @@ export function createSyncIo(adapter: SyncStorageAdapter<unknown>, report: Repor
       },
     },
     {
-      getMany: getManySync === undefined ? undefined : (names) => getManySync.call(adapter, names),
+      getMany:
+        getManySync === undefined
+          ? undefined
+          : (names): ReadonlyMap<string, unknown> => getManySync.call(adapter, names),
       setMany:
         setManySync === undefined
           ? undefined
-          : (entries) => {
+          : (entries): void => {
               setManySync.call(adapter, entries);
             },
       removeMany:
         removeManySync === undefined
           ? undefined
-          : (names) => {
+          : (names): void => {
               removeManySync.call(adapter, names);
             },
-      keys: keysSync === undefined ? undefined : () => keysSync.call(adapter),
+      keys:
+        keysSync === undefined ? undefined : (): ReadonlyArray<string> => keysSync.call(adapter),
       clear:
         clearSync === undefined
           ? undefined
-          : () => {
+          : (): void => {
               clearSync.call(adapter);
             },
     },

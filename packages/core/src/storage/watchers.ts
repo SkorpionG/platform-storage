@@ -347,11 +347,11 @@ export function createWatchers(dependencies: WatcherDependencies): Watchers {
 
     needsPrevious: (key) => byKey.has(key),
 
-    wrote: (changes) => {
+    wrote: (changes): void => {
       enqueue(changes.flatMap(({ key, previous, newWire }) => changeJobs(key, previous, newWire)));
     },
 
-    mayHaveChanged: (keys) => {
+    mayHaveChanged: (keys): void => {
       enqueue(keys.flatMap((key) => [announcement(key), rereading(key)]));
     },
   };

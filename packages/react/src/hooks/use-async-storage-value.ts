@@ -32,15 +32,15 @@ export function useAsyncStorageWriter<
 >(storage: PlatformStorage<Definition>, key: Key): AsyncStorageWriter<Definition[Key]> {
   return useMemo(
     () => ({
-      set: async (value) => {
+      set: async (value): Promise<void> => {
         await storage.set(key, value);
         announceWrite(storage, key);
       },
-      update: async (updater) => {
+      update: async (updater): Promise<void> => {
         await storage.update(key, updater);
         announceWrite(storage, key);
       },
-      remove: async () => {
+      remove: async (): Promise<void> => {
         await storage.remove(key);
         announceWrite(storage, key);
       },

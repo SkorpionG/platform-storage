@@ -10,11 +10,58 @@ What a backend holds is exactly what the schema produced, with nothing wrapped a
 
 A key that declares versions is the one exception, because it has to record its version somewhere. It stores `{ v, d }`, and a value with no envelope reads as its first version, which is what lets an existing key adopt versions with no migration of its own.
 
-## Next
+## Toward 1.0
+
+Both entries in this section change public signatures, so they are candidates for a 1.0.0 rather than another minor release. Anything else breaking is worth batching with them, such as refusing `readUnprefixed` without a prefix at compile time, under Tooling below.
 
 ### A list of adapters
 
-`createStorage` and every platform factory take one `fallback`, which covers a browser storage that has to work on a server. A list, trying each adapter in turn, would cover a third choice such as `localStorage`, then `sessionStorage`, then memory. It needs each adapter's wire type checked against the others through tuple types, an answer to which adapter was chosen that `chosen()` cannot give for more than two halves, and a rule that the storage answers immediately only when every adapter does.
+`createStorage` and every platform factory take one `fallback`. A list would try each adapter in turn, for a third choice such as `localStorage`, then `sessionStorage`, then memory, or an extension's `sync` area, then `local`, then memory.
+
+Where it touches the code:
+
+- `withFallback` in `packages/core/src/adapter/with-fallback.ts` pairs exactly two halves. `offered` and `eitherOf` there decide which optional methods the pair exposes, and `chosen()` answers `"primary"` or `"fallback"`.
+- `createStorage` pairs the `fallback` once, before anything reads either half, and `CreateStorageResult` in `packages/core/src/storage/platform-storage.ts` works out the synchronous half from both adapters. The web factories narrow their `fallback` to adapters that answer immediately.
+- The published `FallbackOption`, `FallbackChoice` and `hasFallback`, and the Next example's server panel, which shows `chosen()`.
+
+Decisions still open:
+
+- Whether the list is a new option beside `fallback`, or `fallback` itself accepting a list. Changing what `fallback` or `chosen()` accepts or answers is what would make this breaking.
+- What `chosen()` answers for more than two adapters: a position, the adapter's name, or the adapter itself, and whether two adapters keep `"primary"` and `"fallback"`.
+- Whether the list folds through nested `withFallback` pairs, which keeps one implementation but nests the answer to `chosen()`, or a flat chooser probes each adapter once in order.
+- How the wire types are checked across a list. Today an adapter that could answer with something the primary never would is refused as its fallback; across a list that needs a variadic tuple type whose errors stay readable.
+- The synchronous half, present only when every adapter answers immediately, as a check over the whole tuple.
+- Whether an optional method such as `keys`, a batch call, `clear` or `subscribe` is offered only when every adapter has it, as the pair does now, and what the types say when only the chosen one matters at run time.
+- Whether `"memory"` may appear anywhere in the list or only last.
+- Whether the choice is ever made again, such as when `localStorage` becomes reachable after the first use, or stays fixed as it does now.
+
+### Parameterized keys
+
+A key whose stored name is computed from arguments, such as a user id and a workspace id, so one declaration covers a value kept per entity. Today an application either builds the name by hand and loses the schema's typing, or declares a key per entity.
+
+Where it touches the code:
+
+- The key definition in `packages/core/src/schema/key-definition.ts`, whose `key` is a fixed string, and which would need a second type parameter for the arguments.
+- `resolveStoredNames` and `checkStoredNames` in `packages/core/src/schema/stored-names.ts`, which resolve every name once and prove no two keys collide. With templates a collision becomes an overlap between patterns, such as `user:{id}` against `user:settings`.
+- Every operation in `packages/core/src/storage/platform-storage.ts`, the synchronous half included, which would take the arguments for a templated key and nothing for a fixed one. `getMany`, `setMany` and the `migrate` report are keyed by logical key, so they cannot hold two instances of one template as they stand.
+- `clear` and `migrate`, which walk the names the schema lists. Instances have to be discovered through the adapter's optional `keys`, and matched back to their template under the storage's prefix.
+- `packages/core/src/storage/watchers.ts`, whose `owners` map takes a stored name to a logical key. A change to `user:42` has to be matched to its template and its arguments, and `watch` and `onChange` have to say which instance changed.
+- `readFrom` and `readUnprefixed`, whose old names become templates too. Versioned keys and `recover` work per instance much as they do per key.
+- The React package: every hook takes the arguments, and the caches in `packages/react/src/store`, `per-storage.ts`, `snapshot.ts` and the signatures in `key-list.ts`, need an identity that includes them. Arguments written inline are new on every render, which is the same trap as a per-call policy through the hooks, under React below.
+- The examples, whose inspectors list stored names against the schema.
+
+Decisions still open:
+
+- How a template is written: a function from arguments to a name, which is flexible but cannot be matched back from a stored name, or a pattern such as `"user:{id}"`, which can be parsed back and typed through template literal types. Matching changes back to an instance points to a pattern.
+- How the arguments are typed and checked: inferred from the pattern as strings, or declared with a schema so a number or an id format is validated, and how a separator inside a value is escaped.
+- How a call names an instance: the arguments beside the key in every operation, or a handle for one instance whose methods take no key at all.
+- What `clear()` with no target does to templated keys, which can only be found by listing the backend, and what happens on an adapter without `keys`.
+- What a batch over several instances looks like, and what `migrate` reports per instance.
+- What `watch` and `onChange` hand a listener for an instance, which changes their payload for every listener.
+- Whether overlapping patterns are refused when the schema is declared, and how.
+- Whether a `default` belongs to the template or can vary per instance.
+
+## Next
 
 ### Migrations across keys
 
@@ -31,12 +78,6 @@ A view of what is stored, against which schema, and what failed to validate. An 
 A serializer on the key definition, overriding the adapter's. Two motivations: storing a bare enum string so other code can read the key without this library, and lifting the requirement that a schema accept its own output as input.
 
 A schema such as `z.string().transform(Number)` cannot be used today: `set` is typed to the value the key holds, and validation then rejects that value as input. Separating the stored form from the validated form is what would make a one-way transform work.
-
-### Parameterized keys
-
-A key whose stored name is computed from one or more arguments, such as a user id and a workspace id, for a value kept per entity rather than once. It adds parameters to the operations and a second type parameter to the key definition.
-
-Much of the engine assumes a fixed list of names. `clear` removes what the schema lists, so it would have to discover instances through an adapter's optional `keys`. A change arriving from a backend names a stored key, which has to be matched back to a template and its arguments. A hook's identity has to include the arguments.
 
 ### Richer serializers
 
@@ -77,10 +118,6 @@ Until there is one, policy belongs where it already works — on the key, or on 
 `createStorageErrorLog()` builds a log of its own, and `useStorageErrors(log)` is handed it. A provider would let the hook find the nearest log instead. It would be a second way to name the same log, and a storage's `onError` is chosen when the storage is built, outside React, so the provider could never point a storage at its log: both would still have to be wired by hand.
 
 ## Tooling
-
-### A newer oxlint
-
-The lockfile holds oxlint at the version this code was written against. A newer release in the same range applies `explicit-function-return-type` to arrow functions inside object literals too, and fails a few dozen places across the published packages that the current one accepts. Moving up is adding those return types, in a change of its own.
 
 ### Type-aware linting
 

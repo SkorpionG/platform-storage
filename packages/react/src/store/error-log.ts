@@ -67,7 +67,7 @@ export function createStorageErrorLog(): StorageErrorLog {
   };
 
   return {
-    record: (error) => {
+    record: (error): void => {
       queued.push(error);
 
       if (listeners.size === 0) {
@@ -85,7 +85,7 @@ export function createStorageErrorLog(): StorageErrorLog {
       });
     },
     /* What is still waiting for the end of the turn stays waiting: nobody has seen it yet, so it is not among what a dismissal dismisses. */
-    clear: () => {
+    clear: (): void => {
       entries = NOTHING;
       notify();
     },

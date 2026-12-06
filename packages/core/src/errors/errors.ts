@@ -26,7 +26,7 @@ function describeKey(key: string, physicalKey: string): string {
  */
 export class PlatformStorageError extends Error {
   /** Set on the instance rather than the prototype, so a structured clone of the error is still recognizable. */
-  readonly [ERROR_BRAND]: true = true;
+  readonly [ERROR_BRAND] = true as const;
   readonly code: StorageErrorCode;
 
   constructor(code: StorageErrorCode, message: string, options?: { readonly cause?: unknown }) {

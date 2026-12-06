@@ -5,6 +5,7 @@ import {
   StorageQuotaExceededError,
 } from "@platform-storage/core";
 import type {
+  AdapterSubscription,
   BackendSource,
   JsonValue,
   StorageAdapter,
@@ -160,7 +161,7 @@ export function webExtensionStorageAdapter(
       run(STORAGE_OPERATION.RemoveMany, undefined, (target) => target.remove([...keys])),
     keys: () => run(STORAGE_OPERATION.Keys, undefined, listNames),
     clear: () => run(STORAGE_OPERATION.Clear, undefined, clearArea),
-    subscribe: (listener) => {
+    subscribe: (listener): AdapterSubscription => {
       let changed: WebExtensionStorageNamespace["onChanged"];
 
       try {
@@ -192,13 +193,13 @@ export function webExtensionStorageAdapter(
       feed.addListener(onChanged);
 
       return {
-        stop: () => {
+        stop: (): void => {
           feed.removeListener(onChanged);
         },
         reportsOwnWrites: true,
       };
     },
-    isAvailable: () => {
+    isAvailable: (): boolean => {
       try {
         return storage()?.[area] !== undefined;
       } catch {

@@ -36,15 +36,15 @@ export function useStorageWriter<
 >(storage: SyncPlatformStorage<Definition>, key: Key): SyncStorageWriter<Definition[Key]> {
   return useMemo(
     () => ({
-      set: (value) => {
+      set: (value): void => {
         storage.setSync(key, value);
         announceWrite(storage, key);
       },
-      update: (updater) => {
+      update: (updater): void => {
         storage.updateSync(key, updater);
         announceWrite(storage, key);
       },
-      remove: () => {
+      remove: (): void => {
         storage.removeSync(key);
         announceWrite(storage, key);
       },

@@ -167,7 +167,7 @@ export function webStorageAdapter(
       window.addEventListener("storage", onStorage);
 
       return {
-        stop: () => {
+        stop: (): void => {
           window.removeEventListener("storage", onStorage);
         },
         reportsOwnWrites: false,
