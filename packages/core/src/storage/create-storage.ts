@@ -3,7 +3,9 @@ import type { StorageAdapter, WireOf } from "../adapter/adapter";
 import { withFallback } from "../adapter/with-fallback";
 import type { FallbackOption } from "../adapter/with-fallback";
 import { STORAGE_ERROR_CODE, STORAGE_OPERATION } from "../errors/codes";
+import type { StorageOperation } from "../errors/codes";
 import {
+  StorageAdapterError,
   StorageSchemaError,
   StorageSerializationError,
   StorageUnsupportedError,
@@ -11,7 +13,9 @@ import {
   UnknownStorageKeyError,
 } from "../errors/errors";
 import type { PlatformStorageError } from "../errors/errors";
+import { isPlatformStorageError, isStorageAdapterError } from "../errors/guards";
 import type { GetResult, KeyOf } from "../schema/key-definition";
+import { definitionOf } from "../schema/storage-schema";
 import type { StorageSchemaDefinition } from "../schema/storage-schema";
 import { resolveStoredNames } from "../schema/stored-names";
 import type { Serializer } from "../serializer/serializer";
@@ -20,10 +24,20 @@ import type { MaybePromise } from "../types/utils";
 import { CLEAR_TARGET, needsListing, planClear, readClearTargets } from "./clear-targets";
 import type { ClearTarget } from "./clear-targets";
 import { copyValue } from "./copy-value";
-import { applyInvalidPolicy, resolveOnInvalid } from "./invalid-policy";
+import { unwrapStored } from "./envelope";
+import { applyInvalidPolicy, INVALID_POLICY, resolveOnInvalid } from "./invalid-policy";
 import type { InvalidContext, InvalidPolicy, OnInvalid } from "./invalid-policy";
-import { chain, discardPromise, expectSync, ignoreFailure, isPromiseLike } from "./maybe-promise";
-import { decodeWire, isSameWire, resolveMissing, serializeValue, validateValue } from "./pipeline";
+import { catchFailure, chain, discardPromise, expectSync, isPromiseLike } from "./maybe-promise";
+import { MIGRATE_STATUS, unversionedKey } from "./migrate";
+import type { MigrateOutcome } from "./migrate";
+import {
+  decodeWire,
+  deserializeWire,
+  isSameWire,
+  resolveMissing,
+  serializeValue,
+  validateValue,
+} from "./pipeline";
 import type { DecodeResult, EntryContext, ExecutionMode } from "./pipeline";
 import type {
   CreateStorageOptions,
@@ -31,6 +45,8 @@ import type {
   GetManyOptions,
   GetManyResult,
   GetOptions,
+  MigrateOptions,
+  MigrateReport,
   PlatformStorage,
   SyncStorageMethods,
 } from "./platform-storage";
@@ -40,6 +56,11 @@ import { isSameValue } from "./same-value";
 import { createWatchers } from "./watchers";
 import type { PreviousWire, Watchers, WrittenChange } from "./watchers";
 import { createWriteQueue } from "./write-queue";
+
+/** The key as it was found under another of its names, so whatever reports on it names where the data really is. */
+function locatedAt(entry: EntryContext, physicalKey: string): EntryContext {
+  return physicalKey === entry.physicalKey ? entry : { ...entry, physicalKey };
+}
 
 /** Where a read found something, or the last place it looked. */
 interface Located {
@@ -58,12 +79,22 @@ interface Repair {
   readonly wire: unknown;
   /** Set where the read already has its answer, so a failure here should not cost the caller that answer. */
   readonly bestEffort: boolean;
-  carryOut(io: StorageIo): MaybePromise<void>;
-  /** Work that may have to wait, done before the stored data is checked so that anything landing meanwhile is seen. Answers whether to go on. */
-  readonly prepare?: (() => MaybePromise<boolean>) | undefined;
+  /** Answers with what tidying up behind the repair could not do, already reported, or with nothing. */
+  carryOut(io: StorageIo): MaybePromise<StorageAdapterError | undefined>;
+  /** Work that may have to wait, done before the stored data is checked so that anything landing meanwhile is seen. Answers with the reason not to go on, already reported, or with nothing. */
+  readonly prepare?: (() => MaybePromise<PlatformStorageError | undefined>) | undefined;
   /** Told when a best-effort repair could not be carried out. */
   readonly onFailure?: (() => void) | undefined;
 }
+
+/** How carrying out a repair ended: done, given up because the stored data changed first, declined by its own `prepare`, or failed. */
+type Landing =
+  | { readonly kind: "landed"; readonly cleanupError: StorageAdapterError | undefined }
+  | { readonly kind: "superseded" }
+  | { readonly kind: "declined"; readonly error: PlatformStorageError }
+  | { readonly kind: "failed"; readonly error: unknown };
+
+const SUPERSEDED: Landing = { kind: "superseded" };
 
 /** One key a write is changing, and what it will hold. A `newWire` of `undefined` removes it. */
 interface Change {
@@ -83,14 +114,32 @@ function removalsOf(entries: ReadonlyArray<EntryContext>): ReadonlyArray<Change>
   return entries.map((entry) => ({ entry, newWire: undefined }));
 }
 
+/** Names the old name a value was found under, where it was not the current one. */
+function movedFrom(
+  entry: EntryContext,
+  foundAt: string,
+): { readonly movedFrom?: string | undefined } {
+  return foundAt === entry.physicalKey ? {} : { movedFrom: foundAt };
+}
+
 /** The replacement a key's `recover` produced, already validated. */
 interface Recovered {
   readonly value: unknown;
 }
 
+/** What a read is asked for beyond its key. */
+interface ReadRequest {
+  /** The policy given to this call, ahead of the key's and the storage's. */
+  readonly onInvalid: OnInvalid<unknown> | undefined;
+  /** Tries a save even where the same stored data has already failed to save, which only a migration asks for. */
+  readonly retrySaves: boolean;
+}
+
 interface ReadOutcome {
   readonly value: unknown;
   readonly repair: Repair | undefined;
+  /** What the read found, as `migrate` reports it once the repair has landed. */
+  readonly found: MigrateOutcome;
   /** What the read found, so a write following it need not look again. */
   readonly wire: unknown;
   /** Set where the value answered with stands in for stored data this code cannot judge, so nothing derived from it may replace that data. */
@@ -422,8 +471,7 @@ export function createStorage<
   })();
 
   function entryFor(key: string): EntryContext {
-    // `hasOwn` rather than a plain lookup: a key like "toString" would otherwise find something on the prototype chain and be treated as declared.
-    const definition = Object.hasOwn(schema.definition, key) ? schema.definition[key] : undefined;
+    const definition = definitionOf(schema, key);
     const names = storedNames.get(key);
 
     if (definition === undefined || names === undefined) {
@@ -509,21 +557,58 @@ export function createStorage<
     mode === "sync" ? undefined : queue.settled(key);
 
   /*
-    The value is already safely under its current name, so failing to tidy up behind it is reported and nothing more.
-
-    One key goes name by name, so a failure names the old name as it always has; several go in one removal.
+    The value is already safely under its current name, so failing to tidy up behind it costs nothing but what it leaves. The refusal has reached `onError` and is handed back for whoever reports the repair, as a `StorageAdapterError` naming this adapter, the operation and the name: an adapter's own error already is one where it names the same operation and name, and anything else it raised, such as a failed read inside its removal, is wrapped, kept as the cause.
   */
-  function sweep(io: StorageIo, ...entries: ReadonlyArray<EntryContext>): MaybePromise<void> {
-    const removing = (): MaybePromise<void> =>
-      entries.length === 1
-        ? removeOldNames(io, entries[0] as EntryContext)
-        : io.removeMany(entries.flatMap((entry) => entry.oldNames));
-
-    return ignoreFailure(() =>
-      chain(removing(), () => {
-        for (const entry of entries) swept.add(entry.key);
-      }),
+  function tidyUp(
+    run: () => MaybePromise<void>,
+    operation: StorageOperation,
+    physicalKey: string | undefined,
+  ): MaybePromise<StorageAdapterError | undefined> {
+    return catchFailure(
+      () => chain(run(), () => undefined),
+      (error): StorageAdapterError =>
+        isStorageAdapterError(error) &&
+        error.operation === operation &&
+        error.physicalKey === physicalKey
+          ? error
+          : new StorageAdapterError({
+              adapter: adapter.name,
+              operation,
+              physicalKey,
+              cause: error,
+            }),
     );
+  }
+
+  /* One key goes name by name and stops at the first refusal, so a failure names the old name left behind; several go in one removal. */
+  function sweep(
+    io: StorageIo,
+    ...entries: ReadonlyArray<EntryContext>
+  ): MaybePromise<StorageAdapterError | undefined> {
+    const refused: MaybePromise<StorageAdapterError | undefined> =
+      entries.length === 1
+        ? (entries[0] as EntryContext).oldNames.reduce<
+            MaybePromise<StorageAdapterError | undefined>
+          >(
+            (earlier, name) =>
+              chain(
+                earlier,
+                (refusal) =>
+                  refusal ?? tidyUp(() => io.remove(name), STORAGE_OPERATION.Remove, name),
+              ),
+            undefined,
+          )
+        : tidyUp(
+            () => io.removeMany(entries.flatMap((entry) => entry.oldNames)),
+            STORAGE_OPERATION.RemoveMany,
+            undefined,
+          );
+
+    return chain(refused, (refusal) => {
+      if (refusal === undefined) for (const entry of entries) swept.add(entry.key);
+
+      return refusal;
+    });
   }
 
   /* Only the keys that could still have something under an old name. */
@@ -533,7 +618,7 @@ export function createStorage<
   ): MaybePromise<void> {
     const unswept = entries.filter((entry) => entry.oldNames.length > 0 && !swept.has(entry.key));
 
-    return unswept.length === 0 ? undefined : sweep(io, ...unswept);
+    return unswept.length === 0 ? undefined : chain(sweep(io, ...unswept), () => undefined);
   }
 
   /*
@@ -636,12 +721,16 @@ export function createStorage<
 
     Written before removing, so a failure at any point leaves the value in at least one place. Always sweeps, since finding a value under an old name proves that name is not empty.
   */
-  function moveForward(io: StorageIo, entry: EntryContext, wire: unknown): MaybePromise<void> {
+  function moveForward(
+    io: StorageIo,
+    entry: EntryContext,
+    wire: unknown,
+  ): MaybePromise<StorageAdapterError | undefined> {
     return chain(io.set(entry.physicalKey, wire), () => sweep(io, entry));
   }
 
   /*
-    Answers with no repair where this same stored data has already failed.
+    Answers with no repair where this same stored data has already failed, unless the read was asked to try again. Decided here rather than up front, since a read finishing meanwhile can record a failure after the request was made.
 
     The stored form is worked out when the repair is carried out, so a read whose repair is dropped does no work for it and a failure there costs the read nothing.
   */
@@ -650,10 +739,11 @@ export function createStorage<
     entry: EntryContext,
     found: Located,
     value: unknown,
-    tidy: (io: StorageIo) => MaybePromise<void>,
+    retry: boolean,
+    tidy: (io: StorageIo) => MaybePromise<StorageAdapterError | undefined>,
   ): Repair | undefined {
     if (failedWriteBacks.has(entry.key)) {
-      if (isSameWire(failedWriteBacks.get(entry.key), found.wire)) return undefined;
+      if (!retry && isSameWire(failedWriteBacks.get(entry.key), found.wire)) return undefined;
 
       failedWriteBacks.delete(entry.key);
     }
@@ -673,16 +763,14 @@ export function createStorage<
           if (form.kind === "ready") {
             newWire = form.wire;
 
-            return true;
+            return undefined;
           }
 
           remember();
-          report(form.error);
 
-          return false;
+          return report(form.error);
         }),
-      carryOut: (repairIo): MaybePromise<void> =>
-        chain(repairIo.set(entry.physicalKey, newWire), () => tidy(repairIo)),
+      carryOut: (repairIo) => chain(repairIo.set(entry.physicalKey, newWire), () => tidy(repairIo)),
       onFailure: remember,
     };
   }
@@ -693,24 +781,30 @@ export function createStorage<
     located: EntryContext,
     decoded: FailedDecode,
     wire: unknown,
-    perCall: OnInvalid<unknown> | undefined,
+    request: ReadRequest,
   ): MaybePromise<ReadOutcome> {
     return chain(attemptRecover(mode, entry, located, decoded, report), (recovered) =>
       recovered === undefined
-        ? applyPolicy(mode, entry, located, decoded, wire, perCall)
+        ? applyPolicy(mode, entry, located, decoded, wire, request.onInvalid)
         : {
             value: recovered.value,
             wire,
+            found: { status: MIGRATE_STATUS.Recovered, ...movedFrom(entry, located.physicalKey) },
             /* Under an old name, only that name: one tried later may still hold something better than a salvage. */
             repair: writeBack(
               mode,
               entry,
               { physicalKey: located.physicalKey, wire },
               recovered.value,
+              request.retrySaves,
               (repairIo) =>
                 located.physicalKey === entry.physicalKey
                   ? undefined
-                  : ignoreFailure(() => repairIo.remove(located.physicalKey)),
+                  : tidyUp(
+                      () => repairIo.remove(located.physicalKey),
+                      STORAGE_OPERATION.Remove,
+                      located.physicalKey,
+                    ),
             ),
           },
     );
@@ -741,10 +835,13 @@ export function createStorage<
           wire,
           bestEffort: false,
           /* Under an old name, only that name: one tried later may still hold something valid. */
-          carryOut: (repairIo): MaybePromise<void> =>
-            located.physicalKey === entry.physicalKey
-              ? removeEverywhere(repairIo, entry)
-              : repairIo.remove(located.physicalKey),
+          carryOut: (repairIo): MaybePromise<undefined> =>
+            chain(
+              located.physicalKey === entry.physicalKey
+                ? removeEverywhere(repairIo, entry)
+                : repairIo.remove(located.physicalKey),
+              () => undefined,
+            ),
         };
       },
       fallback: () => resolveMissing(entry, mode),
@@ -754,6 +851,7 @@ export function createStorage<
       value: resolved,
       repair,
       wire,
+      found: { status: MIGRATE_STATUS.Failed, error: decoded.error },
       refusal: protectedData ? decoded.error : undefined,
     }));
   }
@@ -763,14 +861,14 @@ export function createStorage<
     io: StorageIo,
     mode: ExecutionMode,
     entry: EntryContext,
-    perCall: OnInvalid<unknown> | undefined,
+    request: ReadRequest,
   ): MaybePromise<ReadOutcome> {
     return chain(locate(io, entry), ({ physicalKey, wire }) => {
-      const located = physicalKey === entry.physicalKey ? entry : { ...entry, physicalKey };
+      const located = locatedAt(entry, physicalKey);
 
       return chain(decodeWire(located, wire, mode), (decoded): MaybePromise<ReadOutcome> => {
         if (decoded.kind === "invalid" || decoded.kind === "newer") {
-          return answerFailure(mode, entry, located, decoded, wire, perCall);
+          return answerFailure(mode, entry, located, decoded, wire, request);
         }
 
         if (decoded.kind === "missing") {
@@ -778,6 +876,7 @@ export function createStorage<
             value,
             repair: undefined,
             wire,
+            found: { status: MIGRATE_STATUS.Missing },
           }));
         }
 
@@ -786,8 +885,20 @@ export function createStorage<
           return {
             value: decoded.value,
             wire,
-            repair: writeBack(mode, entry, { physicalKey, wire }, decoded.value, (repairIo) =>
-              physicalKey === entry.physicalKey ? undefined : sweep(repairIo, entry),
+            found: {
+              status: MIGRATE_STATUS.Migrated,
+              from: decoded.from,
+              to: decoded.to,
+              ...movedFrom(entry, physicalKey),
+            },
+            repair: writeBack(
+              mode,
+              entry,
+              { physicalKey, wire },
+              decoded.value,
+              request.retrySaves,
+              (repairIo) =>
+                physicalKey === entry.physicalKey ? undefined : sweep(repairIo, entry),
             ),
           };
         }
@@ -795,6 +906,10 @@ export function createStorage<
         return {
           value: decoded.value,
           wire,
+          found:
+            physicalKey === entry.physicalKey
+              ? { status: MIGRATE_STATUS.Current }
+              : { status: MIGRATE_STATUS.Moved, from: physicalKey },
           repair:
             physicalKey === entry.physicalKey
               ? undefined
@@ -809,6 +924,37 @@ export function createStorage<
     });
   }
 
+  /* In the key's turn, and only over the stored data the read saw. Never throws: a failure comes back in the answer, once the repair's own `onFailure` has run. */
+  function landRepair(
+    mode: ExecutionMode,
+    entry: EntryContext,
+    repair: Repair,
+  ): MaybePromise<Landing> {
+    const land = (): MaybePromise<Landing> =>
+      chain(repair.prepare?.(), (reason): MaybePromise<Landing> =>
+        reason === undefined
+          ? chain(stillHolds(atomicIo, entry, repair), (holds) =>
+              holds
+                ? chain(repair.carryOut(atomicIo), (cleanupError) => ({
+                    kind: "landed",
+                    cleanupError,
+                  }))
+                : SUPERSEDED,
+            )
+          : { kind: "declined", error: reason },
+      );
+
+    return catchFailure(
+      () => (mode === "sync" ? land() : queue.run(entry.key, land)),
+      (error): Landing => {
+        repair.onFailure?.();
+
+        return { kind: "failed", error };
+      },
+    );
+  }
+
+  /* A best-effort repair costs the read nothing when it fails. A backend's refusal has already reached `onError`; anything else, such as a validator throwing while the save is checked, is let go with it. */
   function finishRead(
     mode: ExecutionMode,
     entry: EntryContext,
@@ -816,22 +962,37 @@ export function createStorage<
   ): MaybePromise<unknown> {
     if (repair === undefined) return value;
 
-    const land = (): MaybePromise<void> =>
-      chain(repair.prepare?.() ?? true, (ready) =>
-        ready
-          ? chain(stillHolds(atomicIo, entry, repair), (holds) =>
-              holds ? repair.carryOut(atomicIo) : undefined,
-            )
-          : undefined,
-      );
+    return chain(landRepair(mode, entry, repair), (landing) => {
+      if (landing.kind === "failed" && !repair.bestEffort) throw landing.error;
 
-    const attempt = (): MaybePromise<void> =>
-      mode === "sync" ? land() : queue.run(entry.key, land);
+      return value;
+    });
+  }
 
-    return chain(
-      repair.bestEffort ? ignoreFailure(attempt, repair.onFailure) : attempt(),
-      () => value,
-    );
+  /*
+    What a key's line in the report says once the repair its read asked for has been tried. A write landing first wins, and leaves the key as current as anything could make it.
+
+    Only this library's errors are data: anything else is a bug, such as a validator that throws, and goes on to the caller as it would from `get`.
+  */
+  function settle(
+    mode: ExecutionMode,
+    entry: EntryContext,
+    { found, repair }: ReadOutcome,
+  ): MaybePromise<MigrateOutcome> {
+    if (repair === undefined) return found;
+
+    return chain(landRepair(mode, entry, repair), (landing): MigrateOutcome => {
+      if (landing.kind === "landed") {
+        /* Only a repair that took a value from an old name tidies up behind it, and only `migrated`, `moved` and `recovered` lines come from one. */
+        return landing.cleanupError === undefined
+          ? found
+          : ({ ...found, cleanupError: landing.cleanupError } as MigrateOutcome);
+      }
+      if (landing.kind === "superseded") return { status: MIGRATE_STATUS.Current };
+      if (!isPlatformStorageError(landing.error)) throw landing.error;
+
+      return { status: MIGRATE_STATUS.Failed, error: landing.error };
+    });
   }
 
   function runGet(
@@ -843,22 +1004,20 @@ export function createStorage<
     const entry = entryFor(key);
 
     return chain(afterWrites(mode, key), () =>
-      chain(read(io, mode, entry, perCall), (outcome) => finishRead(mode, entry, outcome)),
+      chain(read(io, mode, entry, { onInvalid: perCall, retrySaves: false }), (outcome) =>
+        finishRead(mode, entry, outcome),
+      ),
     );
   }
 
-  /*
-    Every name the keys could be under is fetched in one call, and each key then reads exactly as `get` would, over what that call found. Only the reading is shared: a repair still takes its key's turn and re-checks the live backend, because the snapshot says nothing about what landed since.
-
-    Each key is resolved before anything is read, so an undeclared one fails without a backend call.
-  */
-  function runGetMany(
+  /* Every name the keys could be under is fetched in one call, and each key then reads exactly as `get` would, over what that call found. Only the reading is shared: a repair still takes its key's turn and re-checks the live backend, because the snapshot says nothing about what landed since. */
+  function readEach<Answer>(
     io: StorageIo,
     mode: ExecutionMode,
-    keys: ReadonlyArray<string>,
-    perCall: InvalidPolicy | undefined,
-  ): MaybePromise<Readonly<Record<string, unknown>>> {
-    const entries = [...new Set(keys)].map((key) => entryFor(key));
+    entries: ReadonlyArray<EntryContext>,
+    request: ReadRequest,
+    finish: (entry: EntryContext, outcome: ReadOutcome) => MaybePromise<Answer>,
+  ): MaybePromise<Readonly<Record<string, Answer>>> {
     const names = namesOf(entries);
     const waiting = entries.map((entry) => afterWrites(mode, entry.key));
 
@@ -869,13 +1028,13 @@ export function createStorage<
           const snapshot = snapshotOf(io, held);
 
           return chain(
-            entries.reduce<MaybePromise<Array<readonly [string, unknown]>>>(
+            entries.reduce<MaybePromise<Array<readonly [string, Answer]>>>(
               (answered, entry) =>
                 chain(answered, (pairs) =>
-                  chain(read(snapshot, mode, entry, perCall), (outcome) =>
-                    chain(finishRead(mode, entry, outcome), (value) => [
+                  chain(read(snapshot, mode, entry, request), (outcome) =>
+                    chain(finish(entry, outcome), (answer) => [
                       ...pairs,
-                      [entry.key, value] as const,
+                      [entry.key, answer] as const,
                     ]),
                   ),
                 ),
@@ -884,6 +1043,62 @@ export function createStorage<
             (pairs) => Object.fromEntries(pairs),
           );
         }),
+    );
+  }
+
+  /* Each key is resolved before anything is read, so an undeclared one fails without a backend call. */
+  function runGetMany(
+    io: StorageIo,
+    mode: ExecutionMode,
+    keys: ReadonlyArray<string>,
+    perCall: InvalidPolicy | undefined,
+  ): MaybePromise<Readonly<Record<string, unknown>>> {
+    const entries = [...new Set(keys)].map((key) => entryFor(key));
+
+    return readEach(
+      io,
+      mode,
+      entries,
+      { onInvalid: perCall, retrySaves: false },
+      (entry, outcome) => finishRead(mode, entry, outcome),
+    );
+  }
+
+  /*
+    A read of every key with the fallback policy, which is what keeps a `throw` or `remove` on the key or the storage from acting on data found at startup, and each repair then landed as `get` would land it.
+
+    It tries again a save an earlier read gave up on, because asking for a migration is asking for exactly that save. Keys are resolved before anything is read, as in `getMany`.
+  */
+  function runMigrate(
+    io: StorageIo,
+    mode: ExecutionMode,
+    keys: ReadonlyArray<string> | undefined,
+  ): MaybePromise<Readonly<Record<string, MigrateOutcome>>> {
+    const entries = [...new Set(keys ?? schema.keys)].map((key) => entryFor(key));
+    const request: ReadRequest = { onInvalid: INVALID_POLICY.Fallback, retrySaves: true };
+
+    return readEach(io, mode, entries, request, (entry, outcome) => settle(mode, entry, outcome));
+  }
+
+  /* Looks where a read looks and reads the envelope alone, so a value that would fail validation still answers with the version it claims. */
+  function runStoredVersion(
+    io: StorageIo,
+    mode: ExecutionMode,
+    key: string,
+  ): MaybePromise<number | undefined> {
+    const entry = entryFor(key);
+
+    if (entry.definition.versions === undefined) throw report(unversionedKey(key, "storedVersion"));
+
+    return chain(afterWrites(mode, key), () =>
+      chain(locate(io, entry), ({ physicalKey, wire }) => {
+        const deserialized = deserializeWire(locatedAt(entry, physicalKey), wire);
+
+        if (deserialized.kind === "missing") return undefined;
+        if (deserialized.kind === "invalid") throw report(deserialized.error);
+
+        return unwrapStored(deserialized.value).version;
+      }),
     );
   }
 
@@ -1012,14 +1227,17 @@ export function createStorage<
     const entry = entryFor(key);
 
     return inTurn(mode, key, () =>
-      chain(read(io, mode, entry, undefined), ({ value, wire, refusal }) => {
-        if (refusal !== undefined) throw refusal;
+      chain(
+        read(io, mode, entry, { onInvalid: undefined, retrySaves: false }),
+        ({ value, wire, refusal }) => {
+          if (refusal !== undefined) throw refusal;
 
-        return writeValue(io, mode, entry, updater(copyValue(value) as never), {
-          known: true,
-          wire,
-        });
-      }),
+          return writeValue(io, mode, entry, updater(copyValue(value) as never), {
+            known: true,
+            wire,
+          });
+        },
+      ),
     );
   }
 
@@ -1254,6 +1472,13 @@ export function createStorage<
     removeMany: (keys) => Promise.resolve().then(() => runRemoveMany(asyncIo, "async", keys)),
     has: (key) => Promise.resolve().then(() => runHas(asyncIo, "async", key)),
     clear: (target) => Promise.resolve().then(() => runClear(asyncIo, "async", target)),
+    migrate: <Key extends KeyOf<Definition> = KeyOf<Definition>>(
+      migrateOptions?: MigrateOptions<Key>,
+    ) =>
+      Promise.resolve().then(() => runMigrate(asyncIo, "async", migrateOptions?.keys)) as Promise<
+        MigrateReport<Key>
+      >,
+    storedVersion: (key) => Promise.resolve().then(() => runStoredVersion(asyncIo, "async", key)),
 
     physicalKey: (key) => entryFor(key).physicalKey,
 
@@ -1301,6 +1526,14 @@ export function createStorage<
     clearSync: (target) => {
       expectSync(runClear(syncIo, "sync", target), asyncInSyncMode);
     },
+    migrateSync: <Key extends KeyOf<Definition> = KeyOf<Definition>>(
+      migrateOptions?: MigrateOptions<Key>,
+    ) =>
+      expectSync(
+        runMigrate(syncIo, "sync", migrateOptions?.keys),
+        asyncInSyncMode,
+      ) as MigrateReport<Key>,
+    storedVersionSync: (key) => expectSync(runStoredVersion(syncIo, "sync", key), asyncInSyncMode),
   };
 
   return { ...storage, ...syncMethods } as CreateStorageResult<Definition, Adapter, Fallback>;

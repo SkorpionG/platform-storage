@@ -1,4 +1,4 @@
-import { runTour, TOUR_CHECK, TOUR_CHECKS } from "@examples/schema";
+import { messageOf, runTour, TOUR_CHECK, TOUR_CHECKS } from "@examples/schema";
 import type { TourBackend, TourCheckId, TourResult } from "@examples/schema";
 import { Button } from "@expo/ui";
 import { useRouter } from "expo-router";
@@ -76,7 +76,7 @@ export function Tour() {
         setRun({
           status: "done",
           results: new Map(),
-          problem: error instanceof Error ? error.message : String(error),
+          problem: messageOf(error),
         });
       });
   };

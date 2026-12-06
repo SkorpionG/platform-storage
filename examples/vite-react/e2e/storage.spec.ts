@@ -175,6 +175,65 @@ test("text that was never JSON is repaired by recover and saved bare", async ({ 
   expect(stored).toBe('"green"');
 });
 
+test("migrating up front brings every key forward at once, moves nothing a second time, and planting again starts over", async ({
+  page,
+}) => {
+  await open(page, "bad-data");
+
+  const card = page.locator("section", {
+    has: page.getByRole("heading", { name: "Migrating everything up front" }),
+  });
+  const line = (key: string): Locator =>
+    card
+      .getByRole("list", { name: "Migration report" })
+      .getByRole("listitem")
+      .filter({ has: page.getByText(key, { exact: true }) });
+
+  await card.getByRole("button", { name: "Plant it" }).click();
+  await expect(card.getByLabel("Layout stored at version")).toHaveText("1");
+
+  await card.getByRole("button", { name: "migrateSync()" }).click();
+
+  await expect(line("layout")).toContainText("migrated");
+  await expect(line("layout")).toContainText("version 1 → 2");
+  await expect(line("user")).toContainText("moved");
+  await expect(line("user")).toContainText("from older:legacy:user");
+  await expect(line("accent")).toContainText("recovered");
+  await expect(line("theme")).toContainText("failed");
+  await expect(line("theme")).toContainText("VALIDATION");
+  await expect(card.getByLabel("Layout stored at version")).toHaveText("2");
+
+  expect(
+    await page.evaluate(() =>
+      ["layout", "app:user", "legacy:user", "accent", "theme"].map((name) =>
+        window.localStorage.getItem(`older:${name}`),
+      ),
+    ),
+  ).toEqual([
+    JSON.stringify({ v: 2, d: { density: "compact" } }),
+    JSON.stringify({ id: "u1", name: "Ada" }),
+    null,
+    '"green"',
+    '"purple"',
+  ]);
+
+  await page.reload();
+  await card.getByRole("button", { name: "migrateSync()" }).click();
+
+  await expect(line("layout")).toContainText("current");
+  await expect(line("user")).toContainText("current");
+  await expect(line("accent")).toContainText("current");
+  await expect(line("theme")).toContainText("failed");
+
+  await card.getByRole("button", { name: "Plant it" }).click();
+  await expect(card.getByLabel("Layout stored at version")).toHaveText("1");
+  await card.getByRole("button", { name: "migrateSync()" }).click();
+
+  await expect(line("user")).toContainText("moved");
+  await expect(line("layout")).toContainText("migrated");
+  expect(await page.evaluate(() => window.localStorage.getItem("older:legacy:user"))).toBeNull();
+});
+
 test("two storages under different prefixes keep apart on one origin", async ({ page }) => {
   await open(page, "storages");
 
@@ -464,6 +523,29 @@ test("a clear made elsewhere on the page reaches the migration card's stored tex
   await switchTo(page, "Bad data");
 
   await expect(page.getByLabel("Layout stored as")).toContainText("nothing");
+});
+
+test("a plant the origin refuses partway says so in the migration card", async ({ page }) => {
+  /* Refuses only the legacy user, so the other three values land and the card has a partial plant to report. */
+  await page.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+
+    Storage.prototype.setItem = function setItem(this: Storage, name: string, value: string): void {
+      if (name === "older:legacy:user") throw new DOMException("full", "QuotaExceededError");
+      set.call(this, name, value);
+    };
+  });
+  await open(page, "bad-data");
+
+  const card = page.locator("section", {
+    has: page.getByRole("heading", { name: "Migrating everything up front" }),
+  });
+
+  await card.getByRole("button", { name: "Plant it" }).click();
+
+  await expect(card.getByRole("alert")).toContainText('out of room for "older:legacy:user"');
+  await expect(card.getByLabel("Layout stored at version")).toHaveText("1");
+  expect(await page.evaluate(() => window.localStorage.getItem("older:legacy:user"))).toBeNull();
 });
 
 test("a tour whose storage refuses to empty says so, and can be run again", async ({ page }) => {

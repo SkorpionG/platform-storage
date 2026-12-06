@@ -54,7 +54,9 @@ describe("StorageOperation", () => {
   });
 
   it("declares exactly the operations an adapter does not implement", () => {
-    // `update` belongs to the storage alone, since it is a read and a write.
-    expectTypeOf<Exclude<StorageOperation, AdapterOperationMethods>>().toEqualTypeOf<"update">();
+    // These belong to the storage alone: `update` and `migrate` each read and then write, and `storedVersion` reads a key's envelope.
+    expectTypeOf<Exclude<StorageOperation, AdapterOperationMethods>>().toEqualTypeOf<
+      "update" | "migrate" | "storedVersion"
+    >();
   });
 });

@@ -16,6 +16,7 @@ import {
   adopting,
   local,
   localRecovering,
+  older,
   TEAM_A_PREFIX,
   teamA,
   teamB,
@@ -34,6 +35,7 @@ function notifyEveryStorage(): void {
   notifyStorageChanged(teamB);
   notifyStorageChanged(adopting);
   notifyStorageChanged(tour);
+  notifyStorageChanged(older);
 }
 
 /* Through the adapter rather than `window`, so a backend that is not there plants nothing rather than throwing. */

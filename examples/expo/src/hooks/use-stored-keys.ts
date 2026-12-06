@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { readEverything } from "../store/raw";
 import type { StoredEntry } from "../store/raw";
-import { local, tour } from "../store/storages";
+import { local, older, tour } from "../store/storages";
 
 const EMPTY: ReadonlyArray<StoredEntry> = Object.freeze([]);
 
@@ -31,7 +31,11 @@ export function useStoredKeys(): ReadonlyArray<StoredEntry> {
   useFocusEffect(refresh);
 
   useEffect(() => {
-    const stops = [subscribeToStorage(local, refresh), subscribeToStorage(tour, refresh)];
+    const stops = [
+      subscribeToStorage(local, refresh),
+      subscribeToStorage(tour, refresh),
+      subscribeToStorage(older, refresh),
+    ];
 
     return () => {
       for (const stop of stops) stop();

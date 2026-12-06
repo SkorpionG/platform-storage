@@ -315,6 +315,17 @@ describe("backend failures", () => {
       StorageUnavailableError,
     );
   });
+
+  it("rejects a read whose removal under the remove policy the backend refuses, since removing was what was asked", async () => {
+    const adapter = refusing({ theme: '"mauve"' }, "remove");
+    const storage = createStorage({ schema, adapter, onInvalid: "remove" });
+
+    await expect(storage.get("theme")).rejects.toMatchObject({
+      code: "ADAPTER",
+      operation: "remove",
+    });
+    expect(adapter.entries.get("theme")).toBe('"mauve"');
+  });
 });
 
 describe("options", () => {

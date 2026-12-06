@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { ClearPanel } from "./panels/clear-panel";
 import { CorruptPanel } from "./panels/corrupt-panel";
 import { CrossTabPanel } from "./panels/cross-tab-panel";
+import { MigratePanel } from "./panels/migrate-panel";
 import { MigrationPanel } from "./panels/migration-panel";
 import { PrefixPanel } from "./panels/prefix-panel";
 import { QuotaPanel } from "./panels/quota-panel";
@@ -58,6 +59,7 @@ export function sections({
       <>
         <CorruptPanel />
         <MigrationPanel />
+        <MigratePanel />
         <QuotaPanel />
         <UnavailablePanel />
       </>,

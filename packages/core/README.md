@@ -114,6 +114,22 @@ const user = defineVersions(z.object({ id: z.string() }))
 const schema = defineStorageSchema({ user });
 ```
 
+### `migrateValue(schema, key, stored)`
+
+Brings a stored value of a versioned key forward to its latest version, with no storage involved, for testing a key's steps against fixtures. It runs exactly what a read runs over what it found, each step validated before the next, and nothing else: no `recover`, no invalid-data policy and no default, so a fixture that cannot be carried says why instead of being replaced.
+
+**Parameters:**
+
+- `schema`: the storage schema declaring the key.
+- `key`: a key declared with `defineVersions`. Any other key is a compile error, and past the types rejects with `StorageSchemaError`, or `UnknownStorageKeyError` for a key the schema does not declare.
+- `stored`: what the key holds once deserialized, an envelope such as `{ v: 1, d: value }` or a bare value, which counts as version 1.
+
+**Returns:** a promise of the value at the latest version. It rejects with `StorageValidationError` where the value does not match the version it claims, `StorageMigrationError` where a step throws or produces something its version refuses, and `UnknownStorageVersionError` where the version is newer than the latest declared.
+
+```ts
+const layout = await migrateValue(schema, "layout", { v: 1, d: { compact: true } });
+```
+
 ### `createStorage(options)`
 
 Builds a storage over a schema and a backend.
@@ -247,6 +263,23 @@ Old names are removed before current ones, so a removal that stops partway leave
 
 Watchers hear about each key whose value changed. Removing a `readFrom` or bare name a key was reading from changes that key, to whatever a later name holds or its default, and is announced whatever the backend reports. `undeclared` changes no declared key, so nobody hears of it.
 
+#### `migrate(options?): Promise<Report>`
+
+Brings every key up to date now, rather than when each is next read, and says what it did. See [Migrating everything up front](#migrating-everything-up-front).
+
+```ts
+const report = await storage.migrate();
+await storage.migrate({ keys: ["layout", "user"] }); // only these
+```
+
+`keys` limits it to the keys listed, each once however often it appears. The report has a line for each key asked about, and is typed from the keys given, so pass them as a literal list.
+
+#### `storedVersion(key): Promise<number | undefined>`
+
+The version a versioned key is stored at, without changing anything. It looks where a read would, the current name first and then the old ones. A value stored before the key had versions is version 1, and nothing stored is `undefined`. The value inside is not validated, so a value that would fail still answers with its version, and so does one newer than the code.
+
+It takes only keys declared with `defineVersions`, and rejects with `StorageSerializationError` where the stored text cannot be parsed.
+
 #### `physicalKey(key): string`
 
 The name the backend stores this key under, the storage's `prefix` included, for tooling that has to address it directly. The schema's own `physicalKeys` are the names before any prefix.
@@ -259,7 +292,7 @@ Follows one key. `listener` receives `{ key, oldValue, newValue, oldValueKnown }
 
 Says which key changed, without reading anything, and `undefined` where anything may have. Returns a function that stops listening.
 
-#### `getSync` / `getManySync` / `setSync` / `setManySync` / `updateSync` / `removeSync` / `removeManySync` / `hasSync` / `clearSync`
+#### `getSync` / `getManySync` / `setSync` / `setManySync` / `updateSync` / `removeSync` / `removeManySync` / `hasSync` / `clearSync` / `migrateSync` / `storedVersionSync`
 
 The same operations without a promise, present only when the adapter can answer immediately. Absent from the type otherwise, so a call to one is a compile error rather than a runtime surprise.
 
@@ -508,7 +541,7 @@ Turn it off once old data has moved, and `clear("unprefixed")` removes whatever 
 
 A key declared with `defineVersions` stores its version beside its value, as `{ "v": 2, "d": value }`. Every other key stays bare. A read brings an older value forward one step at a time, validating against each version on the way, answers with the latest shape, and saves it so the chain does not run again.
 
-Saving never costs the read its answer. If the backend refuses, the read still returns the migrated value, `onError` hears about it, and the save is not tried again until the stored data changes or the page reloads. A value written since the read is never overwritten. If the result would not read back as the latest version and the same value, as with a schema that rejects its own output or changes it again, the save is skipped and reported, and the original stays.
+Saving never costs the read its answer. If the backend refuses, the read still returns the migrated value, `onError` hears about it, and the save is not tried again until the stored data changes or the page reloads. A value written since the read through this storage, or already stored when the save is checked, is never overwritten; one written from another storage or context in the moment between that check and the save can be, on a backend that answers later. If the result would not read back as the latest version and the same value, as with a schema that rejects its own output or changes it again, the save is skipped and reported, and the original stays.
 
 To move an existing key onto versions, its current schema becomes version 1. Nothing else has to run: a stored value that is not an envelope counts as version 1.
 
@@ -542,6 +575,62 @@ In both cases `"remove"` falls back instead of deleting and `update` rejects, so
 A step can run in two contexts at once, so keep steps pure. On a backend with no synchronous calls, another context can write between a read's check and its save.
 
 A context still on code from before the key had versions sees an envelope as invalid data. Under `"remove"` it would delete it, so drop that policy a release before adopting versions.
+
+### Migrating everything up front
+
+A read brings only the key it reads up to date, so a key nothing reads keeps its old form and its old name indefinitely. `migrate` reads every key at once, as `get` would, and saves what each read would save:
+
+```ts
+const report = await storage.migrate();
+// {
+//   layout:   { status: "migrated", from: 1, to: 2 },
+//   user:     { status: "moved", from: "legacy:user" },
+//   accent:   { status: "recovered" },
+//   theme:    { status: "current" },
+//   nickname: { status: "missing" },
+// }
+```
+
+| Status      | Meaning                                                                                                         |
+| ----------- | --------------------------------------------------------------------------------------------------------------- |
+| `current`   | Nothing to bring forward, or a write replaced the stored data first and wins                                    |
+| `missing`   | Nothing stored                                                                                                  |
+| `migrated`  | Brought forward from version `from` to `to` and rewritten in place, with `movedFrom` if found under an old name |
+| `moved`     | Found under the old name `from`, a `readFrom` name or one from before the prefix, and moved to the current name |
+| `recovered` | Repaired by `recover` and saved, with `movedFrom` if found under an old name                                    |
+| `failed`    | Left exactly as it was, with the `error` saying why                                                             |
+
+`MIGRATE_STATUS` spells each status. Nothing a key holds is deleted: an old form is replaced by the new one under the same name, and a value found under an old name is written under the current one before the old name is removed.
+
+Every old name is removed then, not only the one the value came from. Where the backend refuses one of those removals, the value is safe under its current name, and the `moved`, `migrated` or `recovered` line carries the refusal as `cleanupError`. It says the old names were not all removed: `from` or `movedFrom` names where the value was found, and the error's `physicalKey` names the one left behind, which can be a different old name. It always names the adapter, the `remove` operation and that name: it is the adapter's own error where that already says as much, and otherwise one wrapping whatever the adapter raised, kept as its `cause`. `clear("readFrom")` or `clear("unprefixed")` removes what is left. A later `migrate` finds the current name first and reports `current`, so the report is the place to notice it.
+
+- It never deletes or throws for the data it finds. Data that does not validate, data from a newer release and a step that fails are all left as they were and reported as `failed`, whatever the invalid-data policy says, and `onError` is told. Startup is the wrong moment to lose data or stop.
+- One call fetches every name. Each save then takes its key's turn and checks the stored data has not changed first, so a write made through this storage, or one already stored when the check runs, wins. A write from another storage or context that lands between that check and the save can still be overwritten on a backend that answers later, since no backend offers an atomic check-and-write.
+- A save the backend refuses is that key's `failed` line, and every other key still finishes. A save an earlier read gave up on is tried again.
+- It rejects only where the backend cannot be read at all, a key is not declared, or a validator throws, which is a bug rather than data and rejects `get` the same way. `migrateSync` also throws where a validator answers later, as every synchronous method does.
+- No key's value changes, so the storage announces nothing. A backend that reports its own writes, such as an extension area, still reports a value moved from an old name, which arrives as the key going from empty to its value, as it does when a read moves one.
+
+Once every device has migrated, a `readFrom` name or an old version is safe to drop. An older release reading the same backend afterwards sees a version newer than it knows: it falls back and leaves the data alone, as it does after any read has saved a migration.
+
+`storedVersion(key)` answers the version a key is stored at without changing anything, for tooling and for deciding whether a migration is still needed.
+
+### Testing a chain
+
+`migrateValue` runs a key's steps over a fixture, with no storage at all:
+
+```ts
+import { migrateValue, STORAGE_ERROR_CODE } from "@platform-storage/core";
+
+const fixture = { v: 1, d: { compact: true } };
+const broken = { v: 1, d: { compact: "yes" } };
+
+expect(await migrateValue(schema, "layout", fixture)).toEqual({ density: "compact" });
+await expect(migrateValue(schema, "layout", broken)).rejects.toMatchObject({
+  code: STORAGE_ERROR_CODE.Validation,
+});
+```
+
+It rejects with the same error a read reports, and never reaches for `recover`, a policy or a default, so a fixture a step cannot carry fails the test rather than being quietly replaced.
 
 ## Recovering a value by hand
 
@@ -644,7 +733,7 @@ try {
 
 ## Synchronous reads
 
-`get`, `getMany`, `set`, `setMany`, `update`, `remove`, `removeMany`, `has` and `clear` always return promises. When the adapter can answer immediately, the storage additionally exposes `getSync`, `getManySync`, `setSync`, `setManySync`, `updateSync`, `removeSync`, `removeManySync`, `hasSync` and `clearSync`, and the type reflects it. An adapter that cannot answer immediately does not expose them at all.
+`get`, `getMany`, `set`, `setMany`, `update`, `remove`, `removeMany`, `has`, `clear`, `migrate` and `storedVersion` always return promises. When the adapter can answer immediately, the storage additionally exposes `getSync`, `getManySync`, `setSync`, `setManySync`, `updateSync`, `removeSync`, `removeManySync`, `hasSync`, `clearSync`, `migrateSync` and `storedVersionSync`, and the type reflects it. An adapter that cannot answer immediately does not expose them at all.
 
 ## License
 

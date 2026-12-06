@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { themeSchema } from "../../../tests/fixtures/schemas";
 import { defineStorageSchema } from "../define-storage-schema";
-import { isStorageSchema, SCHEMA_BRAND } from "../storage-schema";
+import { definitionOf, isStorageSchema, SCHEMA_BRAND } from "../storage-schema";
 
 const schema = defineStorageSchema({ theme: { schema: themeSchema } });
 
@@ -56,5 +56,19 @@ describe("the schema object", () => {
     expect(Object.isFrozen(schema.keys)).toBe(true);
     expect(Object.isFrozen(schema.physicalKeys)).toBe(true);
     expect(Object.isFrozen(schema[SCHEMA_BRAND])).toBe(true);
+  });
+});
+
+describe("definitionOf", () => {
+  it("answers with what the schema declares for a key", () => {
+    expect(definitionOf(schema, "theme")).toBe(schema.definition.theme);
+  });
+
+  it("answers undefined for a key the schema does not declare", () => {
+    expect(definitionOf(schema, "nope")).toBeUndefined();
+  });
+
+  it("does not find a key on the prototype chain", () => {
+    expect(definitionOf(schema, "toString")).toBeUndefined();
   });
 });

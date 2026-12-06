@@ -1,8 +1,8 @@
-import { storedNamesOf } from "@examples/schema";
+import { messageOf, storedNamesOf } from "@examples/schema";
 import type { WebExtensionStorageAreaName } from "@platform-storage/webextension";
 import { useEffect, useState } from "react";
 
-import { local, session, sync, tour } from "../store/storages";
+import { local, older, session, sync, tour } from "../store/storages";
 
 interface AreaEntry {
   readonly key: string;
@@ -19,8 +19,8 @@ export interface AreaContents {
 
 const STORAGES = { local, sync, session } as const;
 
-/* Every storage over each area, so the tour's prefixed names count as this page's own rather than as someone else's. */
-const OWNERS = { local: [local, tour], sync: [sync], session: [session] } as const;
+/* Every storage over each area, so the tour's and the migration card's prefixed names count as this page's own rather than as someone else's. */
+const OWNERS = { local: [local, tour, older], sync: [sync], session: [session] } as const;
 
 const EMPTY: AreaContents = Object.freeze({ entries: [], failure: undefined });
 
@@ -42,7 +42,7 @@ async function read(area: WebExtensionStorageAreaName): Promise<AreaContents> {
 
     return { entries, failure: undefined };
   } catch (error) {
-    return { entries: [], failure: error instanceof Error ? error.message : String(error) };
+    return { entries: [], failure: messageOf(error) };
   }
 }
 

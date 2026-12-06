@@ -35,6 +35,8 @@ export type {
   MastheadProps,
   OutcomeProps,
 } from "./surfaces";
+export { MigrationReport } from "./migration-report";
+export type { MigrationReportProps, MigrationReportRow } from "./migration-report";
 export { Tabs } from "./tabs";
 export { TourChecklist } from "./tour-checklist";
 export type { TourChecklistProps, TourChecklistRow } from "./tour-checklist";

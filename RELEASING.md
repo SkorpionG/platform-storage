@@ -11,7 +11,10 @@ Authenticate the machine you publish from, once:
 ```sh
 npm login
 npm whoami   # should print your username
+npm profile enable-2fa auth-and-writes
 ```
+
+With two-factor authentication on for writes, `pnpm release` asks for a one-time code before it publishes.
 
 ## During normal work
 
@@ -95,7 +98,7 @@ CI runs it on a push to `main` and skips it on pull requests, since it installs 
 
 `test:e2e` runs the Vite example in Chromium, Firefox and WebKit, which is the only place the real `storage` event and the real quota are exercised. It needs browsers installed; `examples/AGENTS.md` gives the command.
 
-`pnpm audit` reads the whole lockfile, which includes the example applications and their toolchains. Those are private and never published, so an advisory there does not block a release.
+`pnpm audit` reads the whole lockfile, which includes the example applications and their toolchains. Those are private and never published, so an advisory there does not block a release. That is also why the audit is a release step rather than a CI gate: as a gate, an advisory landing anywhere in an example's toolchain would fail unrelated pull requests.
 
 What blocks a release is an advisory reaching something under `packages/`. Their runtime dependencies are deliberately almost nothing: core depends on `@standard-schema/spec`, and every other package depends only on core.
 
@@ -148,7 +151,7 @@ pnpm release
 
 This builds every package and then publishes each one whose version is not already on the registry, tagging each in git as it goes.
 
-Run it from the repository root rather than running `pnpm publish` inside a package directory. `pnpm release` builds first, which is what guarantees the `dist` in each tarball matches the commit being tagged; publishing from a package directory skips that, and since `files` publishes only `dist`, a stale or missing build ships silently.
+Run it from the repository root rather than running `pnpm publish` inside a package directory. `pnpm release` builds first, which is what guarantees the `dist` in each tarball matches the commit being tagged; publishing from a package directory skips that, and since `files` publishes only `dist`, a stale or missing build ships silently. There is deliberately no `prepublishOnly` either: a hook in one package cannot run the whole monorepo's build, so it would look like a guard without being one.
 
 ### 9. Push
 
@@ -158,9 +161,30 @@ git push --follow-tags
 
 `--follow-tags` sends the release commit and the tags together. Without it the tags stay local and the GitHub release has nothing to point at.
 
-### 10. Announce (Optional)
+### 10. Confirm it is live
+
+```sh
+npm view @platform-storage/core dist-tags
+```
+
+`latest` should name the new version. Every package shares it, so one is enough to check.
+
+### 11. Announce (Optional)
 
 Draft a GitHub release against the new tag and paste the matching section of the changelog.
+
+## Publishing a preview
+
+A version for early testers goes out under the `next` tag, so that `npm install` keeps resolving to the last stable release:
+
+```sh
+pnpm changeset pre enter next
+pnpm version-packages   # 1.3.0-next.0, then -next.1 for each further round
+pnpm release            # published under `next` rather than `latest`
+pnpm changeset pre exit # before the stable release
+```
+
+Everything between entering and exiting follows the ordinary steps above. Commit the `.changeset/pre.json` that entering writes, since it is what records the mode.
 
 ## Publishing with provenance
 

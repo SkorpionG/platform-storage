@@ -27,6 +27,9 @@ export interface EntryContext {
   readonly serializer: Serializer<unknown>;
 }
 
+/** What decoding a value already deserialized needs to know about its key: no names but the one it is stored under, and no serializer. */
+type DecodeContext = Pick<EntryContext, "key" | "physicalKey" | "definition">;
+
 /** What reading the wire produced: nothing stored, a value, or a failure. */
 type DeserializeResult =
   | { readonly kind: "missing" }
@@ -38,7 +41,7 @@ type DeserializeResult =
  *
  * A backend that has nothing reports `undefined`, never `null`: a schema may legitimately store `null`, so the two cannot share a meaning.
  */
-function deserializeWire(entry: EntryContext, wire: unknown): DeserializeResult {
+export function deserializeWire(entry: EntryContext, wire: unknown): DeserializeResult {
   if (wire === undefined) return { kind: "missing" };
 
   try {
@@ -146,16 +149,26 @@ interface NewerDecode {
 /**
  * What a stored value came to once it had been deserialized and validated.
  *
- * `behind` says the value had to be brought forward from an older version, which is what tells a read the stored form is out of date.
+ * `behind` says the value had to be brought forward from an older version, which is what tells a read the stored form is out of date, and such a value names the version it was stored at and the one it reached.
  */
 export type DecodeResult =
   | { readonly kind: "missing" }
-  | { readonly kind: "valid"; readonly value: unknown; readonly behind: boolean }
+  | { readonly kind: "valid"; readonly value: unknown; readonly behind: false }
+  | {
+      readonly kind: "valid";
+      readonly value: unknown;
+      readonly behind: true;
+      readonly from: number;
+      readonly to: number;
+    }
   | InvalidDecode
   | NewerDecode;
 
+/** What a deserialized value came to: anything but missing, since a value was there to decode. */
+type StoredDecodeResult = Exclude<DecodeResult, { readonly kind: "missing" }>;
+
 function rejected(
-  entry: EntryContext,
+  entry: DecodeContext,
   issues: ReadonlyArray<SchemaIssue>,
   raw: unknown,
 ): InvalidDecode {
@@ -175,7 +188,7 @@ function rejected(
 
 /* The error keeps what the step was given, which is what explains the failure. The result keeps what was stored, which is what a repair has to start from. */
 function failedStep(
-  entry: EntryContext,
+  entry: DecodeContext,
   fromVersion: number,
   given: unknown,
   stored: unknown,
@@ -200,14 +213,17 @@ function failedStep(
 
 /* One step at a time, each result validated before the next step sees it, so a failure names the step at fault and no step is handed something its types do not promise. */
 function bringForward(
-  entry: EntryContext,
+  entry: DecodeContext,
   versions: ReadonlyArray<KeyVersion>,
+  storedVersion: number,
   version: number,
   value: unknown,
   stored: unknown,
   mode: ExecutionMode,
-): MaybePromise<DecodeResult> {
-  if (version === versions.length) return { kind: "valid", value, behind: true };
+): MaybePromise<StoredDecodeResult> {
+  if (version === versions.length) {
+    return { kind: "valid", value, behind: true, from: storedVersion, to: version };
+  }
 
   /* The declaration check guarantees every version past the first has a step, and `version` counts from 1, so this is the one after it. */
   const { schema, up } = versions[version] as KeyVersion & {
@@ -233,17 +249,17 @@ function bringForward(
 
   return chain(validateValue(schema, next, mode), (validated) =>
     validated.kind === "valid"
-      ? bringForward(entry, versions, version + 1, validated.value, stored, mode)
+      ? bringForward(entry, versions, storedVersion, version + 1, validated.value, stored, mode)
       : failedStep(entry, version, value, stored, { issues: validated.issues }),
   );
 }
 
 function decodeVersioned(
-  entry: EntryContext,
+  entry: DecodeContext,
   versions: ReadonlyArray<KeyVersion>,
   stored: unknown,
   mode: ExecutionMode,
-): MaybePromise<DecodeResult> {
+): MaybePromise<StoredDecodeResult> {
   const { version, payload } = unwrapStored(stored);
   const latest = versions.length;
 
@@ -263,9 +279,11 @@ function decodeVersioned(
 
   return chain(validateValue(schema, payload, mode), (validated) => {
     if (validated.kind !== "valid") return rejected(entry, validated.issues, payload);
-    if (version === latest) return { kind: "valid", value: validated.value, behind: false };
+    if (version === latest) {
+      return { kind: "valid", value: validated.value, behind: false };
+    }
 
-    return bringForward(entry, versions, version, validated.value, payload, mode);
+    return bringForward(entry, versions, version, version, validated.value, payload, mode);
   });
 }
 
@@ -289,14 +307,27 @@ export function decodeWire(
     return { kind: "invalid", error, issues: [{ message: error.message }], raw: wire };
   }
 
+  return decodeStored(entry, deserialized.value, mode);
+}
+
+/**
+ * Turns a value already deserialized into the value a read would answer with, or the reason it cannot: validated, and brought forward first on a key that declares versions.
+ *
+ * The half of {@link decodeWire} that needs no backend, which is also what `migrateValue` runs.
+ */
+export function decodeStored(
+  entry: DecodeContext,
+  stored: unknown,
+  mode: ExecutionMode,
+): MaybePromise<StoredDecodeResult> {
   const { versions } = entry.definition;
 
-  if (versions !== undefined) return decodeVersioned(entry, versions, deserialized.value, mode);
+  if (versions !== undefined) return decodeVersioned(entry, versions, stored, mode);
 
-  return chain(validateValue(entry.definition.schema, deserialized.value, mode), (validated) =>
+  return chain(validateValue(entry.definition.schema, stored, mode), (validated) =>
     validated.kind === "valid"
       ? { kind: "valid", value: validated.value, behind: false }
-      : rejected(entry, validated.issues, deserialized.value),
+      : rejected(entry, validated.issues, stored),
   );
 }
 

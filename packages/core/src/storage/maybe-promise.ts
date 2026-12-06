@@ -31,23 +31,17 @@ export function discardPromise(promise: PromiseLike<unknown>): void {
   void Promise.resolve(promise).catch(() => undefined);
 }
 
-/**
- * Runs a step whose failure must not fail the operation around it, on either path.
- *
- * For a step whose failure has already reached `onError`, such as a backend call, so there is nothing left to do with it here beyond `onFailure`.
- */
-export function ignoreFailure(
-  run: () => MaybePromise<void>,
-  onFailure?: (() => void) | undefined,
-): MaybePromise<void> {
+/** Runs a step and answers with `onFailure`'s answer where it throws or rejects, on either path. */
+export function catchFailure<Value>(
+  run: () => MaybePromise<Value>,
+  onFailure: (error: unknown) => Value,
+): MaybePromise<Value> {
   try {
     const result = run();
 
-    return isPromiseLike(result) ? Promise.resolve(result).catch(() => onFailure?.()) : result;
-  } catch {
-    onFailure?.();
-
-    return undefined;
+    return isPromiseLike(result) ? Promise.resolve(result).catch(onFailure) : result;
+  } catch (error) {
+    return onFailure(error);
   }
 }
 

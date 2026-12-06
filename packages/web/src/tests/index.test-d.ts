@@ -8,10 +8,13 @@ import {
   isWebStorageAvailable,
   jsonSerializer,
   localStorageAdapter,
+  MIGRATE_STATUS,
+  migrateValue,
   sessionStorageAdapter,
   webStorageAdapter,
 } from "../index";
 import type {
+  MigrateReport,
   Serializer,
   SyncPlatformStorage,
   SyncStorageAdapter,
@@ -26,6 +29,8 @@ const schema = defineStorageSchema({
 describe("@platform-storage/web entry point", () => {
   it("re-exports the core API, so an app installs one package", () => {
     expectTypeOf(jsonSerializer).toEqualTypeOf<Serializer<string>>();
+    expectTypeOf(migrateValue).toBeFunction();
+    expectTypeOf(MIGRATE_STATUS.Migrated).toEqualTypeOf<"migrated">();
   });
 });
 
@@ -54,6 +59,7 @@ describe("createLocalStorage and createSessionStorage", () => {
     expectTypeOf(storage).toEqualTypeOf<SyncPlatformStorage<typeof schema.definition>>();
     expectTypeOf(storage.getSync("theme")).toEqualTypeOf<"light" | "dark">();
     expectTypeOf(storage.getSync("user")).toEqualTypeOf<{ id: string; name: string } | undefined>();
+    expectTypeOf(storage.migrateSync()).toEqualTypeOf<MigrateReport<"theme" | "user">>();
     expectTypeOf(createSessionStorage({ schema })).toEqualTypeOf<
       SyncPlatformStorage<typeof schema.definition>
     >();

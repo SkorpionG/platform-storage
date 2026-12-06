@@ -1,7 +1,7 @@
 import { storedNamesOf } from "@examples/schema";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { local, tour } from "./storages";
+import { local, older, tour } from "./storages";
 
 /*
   AsyncStorage reached directly, the way devtools reaches an origin. Two panels need it: one plants values the library would refuse to write, and one reads what the device is actually holding, once the adapter has named the keys.
@@ -35,7 +35,7 @@ export async function removeRaw(physicalKey: string): Promise<void> {
 }
 
 /* Asked of the storage rather than read off the schema, because a storage's prefix is part of every name it stores under. */
-const OURS = storedNamesOf([local, tour]);
+const OURS = storedNamesOf([local, tour, older]);
 
 /** Everything on the device, each entry flagged against the names this storage stores under. */
 export async function readEverything(): Promise<ReadonlyArray<StoredEntry>> {

@@ -11,7 +11,12 @@ import {
   StorageValidationError,
   UnknownStorageKeyError,
 } from "../errors";
-import { isPlatformStorageError, isStorageQuotaError, isStorageValidationError } from "../guards";
+import {
+  isPlatformStorageError,
+  isStorageAdapterError,
+  isStorageQuotaError,
+  isStorageValidationError,
+} from "../guards";
 
 const validationError = new StorageValidationError({
   key: "theme",
@@ -120,5 +125,21 @@ describe("isStorageValidationError", () => {
   it("refuses anything this library did not raise", () => {
     expect(isStorageValidationError(new Error("plain"))).toBe(false);
     expect(isStorageValidationError(null)).toBe(false);
+  });
+});
+
+describe("isStorageAdapterError", () => {
+  it("recognizes a backend's failure and the three kinds that extend it", () => {
+    const context = { adapter: "memory", operation: STORAGE_OPERATION.Remove } as const;
+
+    expect(isStorageAdapterError(new StorageAdapterError(context))).toBe(true);
+    expect(isStorageAdapterError(new StorageQuotaExceededError(context))).toBe(true);
+    expect(isStorageAdapterError(new StorageUnavailableError(context))).toBe(true);
+  });
+
+  it("refuses every other error, this library's included", () => {
+    expect(isStorageAdapterError(new StorageSchemaError("wrong"))).toBe(false);
+    expect(isStorageAdapterError(validationError)).toBe(false);
+    expect(isStorageAdapterError(new Error("foreign"))).toBe(false);
   });
 });

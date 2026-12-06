@@ -25,7 +25,7 @@ export type StorageErrorCode = (typeof STORAGE_ERROR_CODE)[keyof typeof STORAGE_
  *
  * This is the single source for operation names: errors report one, and the API surface is checked against it. A type test asserts that the adapter contract and the storage interface expose exactly these, so adding an operation without naming it here fails the build rather than producing an error that reports an operation nothing else knows about.
  *
- * `Clear` names the storage's method and an adapter's optional own `clear`, which only `clear("everything")` calls. Every other `clear` reports what the backend refused instead: `RemoveMany`, naming no key, where it took the names in one call, or `Remove` and the name where it went one at a time. `Update` is a storage method alone, reporting the `Get` or `Set` it was carrying out when it failed.
+ * `Clear` names the storage's method and an adapter's optional own `clear`, which only `clear("everything")` calls. Every other `clear` reports what the backend refused instead: `RemoveMany`, naming no key, where it took the names in one call, or `Remove` and the name where it went one at a time. `Update`, `Migrate` and `StoredVersion` are storage methods alone, each reporting the backend call it was carrying out when it failed: a `Get`, `GetMany`, `Set` or `Remove`.
  *
  * `Keys` and `Subscribe` are the reverse: an adapter can answer them and a storage has no such method. A schema already says which keys it declares, and a storage exposes `watch` and `onChange` rather than a backend's raw feed.
  *
@@ -38,6 +38,8 @@ export const STORAGE_OPERATION = {
   Has: "has",
   Clear: "clear",
   Update: "update",
+  Migrate: "migrate",
+  StoredVersion: "storedVersion",
   GetMany: "getMany",
   SetMany: "setMany",
   RemoveMany: "removeMany",

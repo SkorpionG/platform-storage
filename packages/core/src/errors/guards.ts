@@ -1,6 +1,7 @@
 import { ERROR_BRAND, STORAGE_ERROR_CODE } from "./codes";
 import type {
   PlatformStorageError,
+  StorageAdapterError,
   StorageQuotaExceededError,
   StorageValidationError,
 } from "./errors";
@@ -60,4 +61,17 @@ export function isStorageValidationError(value: unknown): value is StorageValida
  */
 export function isStorageQuotaError(value: unknown): value is StorageQuotaExceededError {
   return isPlatformStorageError(value) && value.code === STORAGE_ERROR_CODE.Quota;
+}
+
+/* `StorageAdapterError` and the three that extend it, which are what a backend's failure is reported as. */
+const ADAPTER_CODES: ReadonlySet<string> = new Set([
+  STORAGE_ERROR_CODE.Adapter,
+  STORAGE_ERROR_CODE.Quota,
+  STORAGE_ERROR_CODE.Unavailable,
+  STORAGE_ERROR_CODE.Unsupported,
+]);
+
+/** Whether a caught value is a backend's failure, and so carries the adapter, the operation and the name it was reaching. */
+export function isStorageAdapterError(value: unknown): value is StorageAdapterError {
+  return isPlatformStorageError(value) && ADAPTER_CODES.has(value.code);
 }

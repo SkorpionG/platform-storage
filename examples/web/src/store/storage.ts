@@ -1,4 +1,10 @@
-import { appSchema, DECLARED_DEFAULTS, scratchSchema, TOUR_PREFIX } from "@examples/schema";
+import {
+  appSchema,
+  DECLARED_DEFAULTS,
+  OLDER_RELEASE_PREFIX,
+  scratchSchema,
+  TOUR_PREFIX,
+} from "@examples/schema";
 import type { AppDefinition, ScratchDefinition } from "@examples/schema";
 import { recordStorageError } from "@platform-storage/react";
 import { createLocalStorage, createSessionStorage, memoryAdapter } from "@platform-storage/web";
@@ -89,4 +95,12 @@ export const tour: SyncPlatformStorage<AppDefinition> = createLocalStorage({
   fallback: memoryAdapter({ name: "server-memory" }),
   onError: report,
   prefix: TOUR_PREFIX,
+});
+
+/** What an older release left behind, inside a prefix of its own, so nothing on the page reads it before `migrate` does. */
+export const older: SyncPlatformStorage<AppDefinition> = createLocalStorage({
+  schema: appSchema,
+  fallback: memoryAdapter({ name: "server-memory" }),
+  onError: report,
+  prefix: OLDER_RELEASE_PREFIX,
 });

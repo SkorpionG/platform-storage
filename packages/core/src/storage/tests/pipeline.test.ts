@@ -13,7 +13,14 @@ import {
   themeSchema,
   userSchema,
 } from "../../../tests/fixtures/schemas";
-import { decodeWire, isSameWire, resolveMissing, serializeValue, validateValue } from "../pipeline";
+import {
+  decodeStored,
+  decodeWire,
+  isSameWire,
+  resolveMissing,
+  serializeValue,
+  validateValue,
+} from "../pipeline";
 import type { EntryContext } from "../pipeline";
 
 function entry(
@@ -64,11 +71,13 @@ describe("a versioned key", () => {
     });
   });
 
-  it("says a value brought forward is behind", () => {
+  it("says a value brought forward is behind, and from which version to which", () => {
     expect(decodeWire(entry(definition), '{"id":"1"}', "sync")).toEqual({
       kind: "valid",
       value: { id: "1", name: "N" },
       behind: true,
+      from: 1,
+      to: 2,
     });
   });
 
@@ -220,6 +229,34 @@ describe("decodeWire", () => {
     await expect(decodeWire(entry({ schema: asyncStringSchema }), '"a"', "async")).resolves.toEqual(
       { kind: "valid", value: "a", behind: false },
     );
+  });
+});
+
+describe("decodeStored", () => {
+  const v1 = z.object({ id: z.string() });
+  const v2 = z.object({ id: z.string(), name: z.string() });
+  it("decodes a value with no wire and no serializer behind it", () => {
+    expect(
+      decodeStored(
+        {
+          key: "user",
+          physicalKey: "user",
+          definition: { schema: v2, versions: [{ schema: v1 }, { schema: v2, up }] },
+        },
+        { v: 1, d: { id: "1" } },
+        "sync",
+      ),
+    ).toEqual({ kind: "valid", value: { id: "1", name: "N" }, behind: true, from: 1, to: 2 });
+  });
+
+  it("validates a value of a key without versions as it is", () => {
+    expect(
+      decodeStored(
+        { key: "theme", physicalKey: "theme", definition: { schema: themeSchema } },
+        "dark",
+        "sync",
+      ),
+    ).toEqual({ kind: "valid", value: "dark", behind: false });
   });
 });
 

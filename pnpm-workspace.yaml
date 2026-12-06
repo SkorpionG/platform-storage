@@ -64,13 +64,13 @@ catalog:
 # The Expo SDK pins the exact versions it was built against, and they are not the ones the browser examples want: an exact React rather than a range, and AsyncStorage 2.x rather than 3.x. Expo Go ships the native half of each module at the SDK's version, so a newer JavaScript half would be talking to an older native one. A catalog of its own is what lets `@examples/expo` hold the SDK's set without moving every other example onto it.
 catalogs:
   expo:
-    "@expo/ui": ~58.0.27
+    "@expo/ui": ~58.1.0
     "@react-native-async-storage/async-storage": 2.2.0
-    expo: ~58.0.23
-    expo-constants: ~58.0.15
-    expo-doctor: ^1.21.6
-    expo-linking: ~58.0.16
-    expo-router: ~58.0.30
+    expo: ~58.1.1
+    expo-constants: ~58.0.16
+    expo-doctor: ^1.21.9
+    expo-linking: ~58.0.17
+    expo-router: ~58.0.34
     react: 19.3.0
     react-dom: 19.3.0
     react-native: 0.88.1
@@ -90,7 +90,6 @@ minimumReleaseAgeExclude:
 overrides:
   "@react-native-async-storage/async-storage@^3>react": "-"
   "@react-native-async-storage/async-storage@^3>react-native": "-"
-  # Security pins for the Expo toolchain: GHSA-3g3m-2fjr-6pw4 in glob and GHSA-g3hv-75wg-m249 in minimatch. Remove when @expo/cli and @expo/fingerprint allow glob 14 and minimatch 11 themselves.
-  "@expo/cli@^58>glob": ^14.0.2
-  "@expo/fingerprint@^0.21>glob": ^14.0.2
-  "@expo/fingerprint@^0.21>minimatch": ^11.0.1
+  # Security pins for the example toolchains, which no published package depends on: each parent asks for a minimatch line with no patched release, under GHSA-g3hv-75wg-m249, GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 and GHSA-hqmv-qgp3-jx75. Remove each when its parent allows the patched release itself.
+  "@expo/fingerprint@^0.22>minimatch": ^11.0.8
+  "multimatch@^8>minimatch": ^11.0.8

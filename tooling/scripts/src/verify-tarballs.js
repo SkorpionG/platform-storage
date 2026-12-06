@@ -88,8 +88,8 @@ function consumerManifest(tarballs) {
 const ESM_CHECK = `
 import assert from "node:assert/strict";
 import * as z from "zod";
-import { createStorage, defineStorageSchema, isStorageQuotaError, jsonSerializer, memoryAdapter, STORAGE_ERROR_CODE } from "@platform-storage/core";
-import { createLocalStorage, isQuotaExceeded } from "@platform-storage/web";
+import { createStorage, defineStorageSchema, defineVersions, isStorageQuotaError, jsonSerializer, memoryAdapter, MIGRATE_STATUS, migrateValue, STORAGE_ERROR_CODE } from "@platform-storage/core";
+import { createLocalStorage, isQuotaExceeded, migrateValue as webMigrateValue } from "@platform-storage/web";
 import { createWebExtensionStorage, WEB_EXTENSION_STORAGE_AREA } from "@platform-storage/webextension";
 import { createReactNativeStorage } from "@platform-storage/react-native";
 import { STORED_VALUE_STATUS, useStorageValue } from "@platform-storage/react";
@@ -115,6 +115,18 @@ assert.equal(log.entries().length, 1, "a log nothing listens to publishes at onc
 
 await planted.clear("everything");
 assert.equal(planted.adapter.entries.size, 0);
+
+const versioned = defineStorageSchema({
+  layout: defineVersions(z.object({ compact: z.boolean() })).next(
+    z.object({ density: z.enum(["compact", "comfortable"]) }),
+    (previous) => ({ density: previous.compact ? "compact" : "comfortable" }),
+  ),
+});
+const behind = createStorage({ schema: versioned, adapter: memoryAdapter({ initial: { layout: '{"v":1,"d":{"compact":true}}' } }) });
+assert.deepEqual(await behind.migrate(), { layout: { status: MIGRATE_STATUS.Migrated, from: 1, to: 2 } });
+assert.equal(await behind.storedVersion("layout"), 2);
+assert.deepEqual(await migrateValue(versioned, "layout", { compact: false }), { density: "comfortable" });
+assert.equal(webMigrateValue, migrateValue, "a platform package re-exports core's own function");
 
 const web = createLocalStorage({ schema });
 await assert.rejects(() => web.get("theme"), (error) => error.code === STORAGE_ERROR_CODE.Unavailable);
@@ -159,6 +171,8 @@ void (async () => {
   assert.equal(typeof server.readDeclaredValue, "function");
   assert.equal(typeof server.createStorageErrorLog, "function");
   assert.equal(typeof react.createStorageErrorLog, "function");
+  assert.equal(typeof web.migrateValue, "function");
+  assert.equal(core.MIGRATE_STATUS.Failed, "failed");
   assert.equal(core.STORAGE_ERROR_CODE.Quota, "QUOTA");
 })();
 `;
@@ -166,8 +180,8 @@ void (async () => {
 /* The `@ts-expect-error` lines are half the point: `tsc` fails on one that turns out to be unnecessary, so each is an assertion that the published types still refuse what they should. */
 const TYPES_CHECK = `
 import * as z from "zod";
-import { createStorage, defineStorageSchema, memoryAdapter } from "@platform-storage/core";
-import type { StorageQuotaExceededError, SyncPlatformStorage } from "@platform-storage/core";
+import { createStorage, defineStorageSchema, defineVersions, memoryAdapter } from "@platform-storage/core";
+import type { MigrateReport, StorageQuotaExceededError, SyncPlatformStorage } from "@platform-storage/core";
 import { createWebExtensionStorage } from "@platform-storage/webextension";
 import { createLocalStorage } from "@platform-storage/web";
 import { createStorageErrorLog, readDeclaredValue } from "@platform-storage/react/server";
@@ -176,6 +190,7 @@ import type { StorageErrorLog } from "@platform-storage/react/server";
 const schema = defineStorageSchema({
   theme: { schema: z.enum(["light", "dark"]), default: "light" },
   user: { schema: z.object({ id: z.string(), name: z.string() }), key: "app:user" },
+  layout: defineVersions(z.string()),
 });
 
 const log: StorageErrorLog = createStorageErrorLog();
@@ -194,10 +209,18 @@ await storage.set("theme", "blue");
 // @ts-expect-error - "nope" is not a declared key
 await storage.get("nope");
 
+const report: MigrateReport<"theme"> = await storage.migrate({ keys: ["theme"] });
+const layoutVersion: number | undefined = storage.storedVersionSync("layout");
+// @ts-expect-error - "theme" stores no version
+await storage.storedVersion("theme");
+// @ts-expect-error - "user" was not asked about
+void report.user;
+
 void theme;
 void user;
 void web;
 void declared;
+void layoutVersion;
 void log;
 export type Quota = StorageQuotaExceededError;
 `;

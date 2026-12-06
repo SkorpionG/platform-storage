@@ -1,6 +1,7 @@
 import { isPlatformStorageError } from "@platform-storage/core";
 import type { MaybePromise, PlatformStorage } from "@platform-storage/core";
 
+import { messageOf } from "./message";
 import type { AppDefinition } from "./schema";
 
 /**
@@ -64,10 +65,6 @@ export interface TourBackend {
   remove(name: string): MaybePromise<void>;
   /** How many failures the tour storage has reported through `onError` so far. */
   failures(): number;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /* The prefix holds only what the tour wrote, so emptying it is the whole of setting up and of tidying up. */

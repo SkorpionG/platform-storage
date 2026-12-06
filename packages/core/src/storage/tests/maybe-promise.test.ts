@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { chain, discardPromise, expectSync, ignoreFailure, isPromiseLike } from "../maybe-promise";
+import { catchFailure, chain, discardPromise, expectSync, isPromiseLike } from "../maybe-promise";
 
 describe("isPromiseLike", () => {
   it("recognizes a native promise", () => {
@@ -106,61 +106,44 @@ describe("discardPromise", () => {
   });
 });
 
-describe("ignoreFailure", () => {
-  it("answers immediately when the step does", () => {
-    expect(ignoreFailure(() => undefined)).toBeUndefined();
-  });
+describe("catchFailure", () => {
+  it("waits for a step that answers later, and leaves onFailure alone when it succeeds", async () => {
+    const onFailure = vi.fn(() => "failed");
 
-  it("swallows a synchronous throw", () => {
-    expect(
-      ignoreFailure(() => {
-        throw new Error("refused");
-      }),
-    ).toBeUndefined();
-  });
-
-  it("says so when a step throws", () => {
-    const onFailure = vi.fn();
-
-    ignoreFailure(() => {
-      throw new Error("refused");
-    }, onFailure);
-
-    expect(onFailure).toHaveBeenCalledOnce();
-  });
-
-  it("says so when a step rejects", async () => {
-    const onFailure = vi.fn();
-
-    await ignoreFailure(() => Promise.reject(new Error("refused")), onFailure);
-
-    expect(onFailure).toHaveBeenCalledOnce();
-  });
-
-  it("says nothing when a step succeeds", async () => {
-    const onFailure = vi.fn();
-
-    ignoreFailure(() => undefined, onFailure);
-    await ignoreFailure(() => Promise.resolve(), onFailure);
-
+    await expect(catchFailure(() => Promise.resolve("done"), onFailure)).resolves.toBe("done");
     expect(onFailure).not.toHaveBeenCalled();
   });
 
-  it("waits for a step that answers later", async () => {
-    const order: Array<string> = [];
-
-    await ignoreFailure(() =>
-      Promise.resolve().then(() => {
-        order.push("step");
-      }),
-    );
-
-    expect(order).toEqual(["step"]);
+  it("answers with the step's own answer when it succeeds, without waiting", () => {
+    expect(
+      catchFailure(
+        () => 1,
+        () => 2,
+      ),
+    ).toBe(1);
   });
 
-  it("swallows a rejection", async () => {
+  it("answers with what onFailure makes of a synchronous throw", () => {
+    const thrown = new Error("refused");
+
+    expect(
+      catchFailure(
+        () => {
+          throw thrown;
+        },
+        (error) => error,
+      ),
+    ).toBe(thrown);
+  });
+
+  it("answers with what onFailure makes of a rejection", async () => {
+    const rejected = new Error("refused");
+
     await expect(
-      ignoreFailure(() => Promise.reject(new Error("refused"))),
-    ).resolves.toBeUndefined();
+      catchFailure(
+        () => Promise.reject(rejected),
+        (error) => error,
+      ),
+    ).resolves.toBe(rejected);
   });
 });

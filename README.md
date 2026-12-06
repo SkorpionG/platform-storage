@@ -189,6 +189,8 @@ const schema = defineStorageSchema({ layout });
 
 Data newer than the running code is never deleted or overwritten by a read. For a key other code also reads, `recover` repairs a rejected value and saves it while the key stays bare.
 
+`await storage.migrate()` brings every key up to date at once and reports what it did for each, so a key nothing reads does not keep its old shape or its old name. `migrateValue` runs a key's steps over a fixture, for testing a migration without a storage.
+
 ### 11. Several storages on one backend
 
 Give a storage a `prefix` and every name it stores under carries it, so two storages, or a storage and other code, can share one origin without colliding. `readUnprefixed` moves existing values in when a storage adopts a prefix.

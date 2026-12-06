@@ -101,15 +101,47 @@ An internal module gets a one-line block, or a short paragraph where the reason 
 /** Names the key in a message, and the physical key too when the two differ. */
 ```
 
+## Making a change
+
+### Before starting
+
+A change that touches several packages, adds public API, or has more than one reasonable design is planned first, and the plan is agreed before any code is written. A small fix needs no plan.
+
+- **Show today's behavior beside the new one**, each as a short example, so the difference can be judged without reading a diff.
+- **Name the decisions that are the maintainer's** and ask about them, rather than settling them in passing.
+- **Split the work into phases** that each leave the repository working, and pause after each one.
+
+### Before committing
+
+A change is ready to commit when it is tested, demonstrated and verified, not when it compiles.
+
+- **A test for each rule it adds**, at runtime and at the type level. A change to reading needs a case that stores something invalid, and a change to writing needs a race and a failed write-back. `packages/AGENTS.md` says where each kind of test lives.
+- **Coverage stays at 100% in every published package.** `pnpm test:coverage` reports it and no threshold enforces it, so read the report.
+- **A demonstration where a reader would look for one.** A user-facing feature gets a card in the examples, and a browser test where only a real browser can show it works.
+- **A safeguard broken on purpose.** Undo the line a new test guards, watch the test fail, and put the line back. A test that has never failed proves nothing.
+
+Then run what CI runs. `RELEASING.md` adds what runs once per release.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm format:check && pnpm format:comments
+pnpm knip && pnpm check-docs
+pnpm exec turbo run build typecheck lint test check-package --force
+pnpm knip:production && pnpm test:coverage
+```
+
 ## Commits and changesets
 
 Every user-facing change needs a changeset: `pnpm changeset`. All five published packages share one version, so a changeset on any of them versions the set. `RELEASING.md` covers when one is needed and how to choose the bump.
+
+A release gets one changeset per theme. A later change to work that has not been released yet edits that changeset rather than adding a patch beside it, since no published version has the thing it would patch.
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org): a `type: subject` line in the imperative mood, then a body of bullets.
 
 - One bullet per change, one line each, and as short as it can be while still saying something. A long list of short bullets reads far better than a short list of long ones.
 - Say what changed, and why only where the why is not obvious from the what.
 - Group under `Adds:` and `Fixes:` only when a commit does both, or when the list runs past roughly eight bullets. A single-purpose commit takes a flat list.
+- A fix to something not yet released is part of the change that introduced it and gets no `Fixes:` bullet. `Fixes:` is for a bug a published version has.
 - Never name a gitignored file.
 
 ```text
@@ -139,13 +171,14 @@ Read the relevant one before changing something that looks arbitrary, and add to
 
 ### What is committed and what is not
 
-- **`demos/`, `.docs/` and `.specstory/` are local-only.** They are ignored by git and hold reference material and working notes. Never cite, name or copy from them in source, comments, documentation or commit messages.
+- **`demos/`, `.docs/`, `.specstory/` and every other gitignored file are local-only.** They hold reference material and working notes, such as a plan or a draft commit message. Never cite, name or copy from them in source, comments, documentation or commit messages: whatever a committed file needs from one is written into the committed file itself.
 - **`.agents/` and `.claude/` hold vendored skills.** They are committed but authored elsewhere, and the formatter ignores them. Do not edit them by hand.
 
 ### Workspace dependencies
 
 - **A development dependency drags its peers in.** pnpm installs missing peers automatically, and AsyncStorage's are React and the whole React Native toolchain, all for one type assertion. An override in `pnpm-workspace.yaml`, of the form `"<package>>react": "-"`, drops them.
 - **That override matches its parent by name, so it needs a version too.** It rewrites the named package's manifest for **every** consumer, not only the one that wanted the peer gone — so once a real application depends on the same package, the peer it genuinely needs is missing and resolves only through pnpm's implicit hoisting. Write the selector as `"<package>@<range>>react": "-"` and the two copies stay independent. `examples/AGENTS.md` records the case that caught it.
+- **An advisory deep in a toolchain is usually a stale lockfile first.** A transitive package keeps the version it was locked at even once a patched release fits its range, so `pnpm audit` can report what `pnpm update -r --depth 100 <name>` clears without moving anything else. Re-creating the whole lockfile clears it too, but moves every tool within its range at once, and a newer linter can then fail code nobody touched. Only a parent that asks for a line with no patched release needs an override, scoped to that parent's version like the peer overrides above, with the advisory named in the comment beside it.
 
 ### Linting and formatting
 
@@ -174,4 +207,4 @@ No package sets `publishConfig.provenance`, because npm issues a provenance stat
 
 ## Deferred work
 
-`ROADMAP.md` records what is deferred and the direction each item would take. It stays deliberately short of a specification: an entry says what the thing is and what makes it awkward, not what its API will be, so that nothing there reads as a promise. When scope is cut, add it there rather than leaving it in a conversation.
+`ROADMAP.md` records what is deferred and the direction each item would take. It stays deliberately short of a specification: an entry says what the thing is and what makes it awkward, not what its API will be, so that nothing there reads as a promise. When scope is cut, add it there rather than leaving it in a conversation or a local note, and remove an entry in the change that ships it.

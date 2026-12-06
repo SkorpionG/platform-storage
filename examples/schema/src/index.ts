@@ -7,6 +7,16 @@ import type { AppKey } from "./schema";
 export { appSchema, scratchSchema } from "./schema";
 export type { AppDefinition, AppKey, ScratchDefinition } from "./schema";
 export { runTour, TOUR_CHECK, TOUR_CHECKS, TOUR_PREFIX } from "./tour";
+export {
+  describeMigration,
+  OLDER_RELEASE,
+  OLDER_RELEASE_PREFIX,
+  plantOlderRelease,
+  versionFailureLabel,
+  versionLabel,
+} from "./older-release";
+export { messageOf } from "./message";
+export type { MigrationLine, OlderValue, ReportTone } from "./older-release";
 export type { TourBackend, TourCheck, TourCheckId, TourResult, TourRun } from "./tour";
 
 export interface KeyNote {

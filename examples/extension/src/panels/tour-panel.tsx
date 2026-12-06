@@ -1,4 +1,4 @@
-import { runTour, TOUR_CHECK, TOUR_CHECKS } from "@examples/schema";
+import { messageOf, runTour, TOUR_CHECK, TOUR_CHECKS } from "@examples/schema";
 import type { TourBackend, TourCheckId, TourResult } from "@examples/schema";
 import { Alert, Badge, Button, Card, Code, TourChecklist } from "@examples/ui";
 import { useState } from "react";
@@ -62,7 +62,7 @@ export function TourPanel() {
         setRun({
           status: "done",
           results: new Map(),
-          problem: error instanceof Error ? error.message : String(error),
+          problem: messageOf(error),
         });
       });
   };

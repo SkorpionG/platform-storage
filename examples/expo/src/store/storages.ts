@@ -1,4 +1,4 @@
-import { appSchema, DECLARED_DEFAULTS, TOUR_PREFIX } from "@examples/schema";
+import { appSchema, DECLARED_DEFAULTS, OLDER_RELEASE_PREFIX, TOUR_PREFIX } from "@examples/schema";
 import type { AppDefinition } from "@examples/schema";
 import { recordStorageError } from "@platform-storage/react";
 import { createReactNativeStorage } from "@platform-storage/react-native";
@@ -87,5 +87,13 @@ export const tour: PlatformStorage<AppDefinition> = createReactNativeStorage({
   schema: appSchema,
   asyncStorage: AsyncStorage,
   prefix: TOUR_PREFIX,
+  onError: report,
+});
+
+/** What an older release left behind on the device, inside a prefix of its own, so nothing in the app reads it before `migrate` does. */
+export const older: PlatformStorage<AppDefinition> = createReactNativeStorage({
+  schema: appSchema,
+  asyncStorage: AsyncStorage,
+  prefix: OLDER_RELEASE_PREFIX,
   onError: report,
 });

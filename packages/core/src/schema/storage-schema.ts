@@ -48,3 +48,11 @@ export function isStorageSchema(value: unknown): value is StorageSchema {
 
   return "kind" in brand && brand.kind === "schema" && "version" in brand && brand.version === 1;
 }
+
+/** What a schema declares for a key, or `undefined` for a key it does not declare. `hasOwn` rather than a plain lookup, so a key such as `"toString"` is not found on the prototype chain and treated as declared. */
+export function definitionOf<Definition extends StorageSchemaDefinition>(
+  schema: StorageSchema<Definition>,
+  key: string,
+): KeyDefinition | undefined {
+  return Object.hasOwn(schema.definition, key) ? schema.definition[key] : undefined;
+}

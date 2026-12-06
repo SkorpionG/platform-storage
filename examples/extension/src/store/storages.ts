@@ -1,4 +1,4 @@
-import { appSchema, DECLARED_DEFAULTS, TOUR_PREFIX } from "@examples/schema";
+import { appSchema, DECLARED_DEFAULTS, OLDER_RELEASE_PREFIX, TOUR_PREFIX } from "@examples/schema";
 import type { AppDefinition } from "@examples/schema";
 import {
   createStorage,
@@ -92,6 +92,14 @@ export const tour: PlatformStorage<AppDefinition> = createWebExtensionStorage({
   schema: appSchema,
   area: "local",
   prefix: TOUR_PREFIX,
+  onError: report,
+});
+
+/** What an older release left behind in `local`, inside a prefix of its own, so nothing on the page reads it before `migrate` does. */
+export const older: PlatformStorage<AppDefinition> = createWebExtensionStorage({
+  schema: appSchema,
+  area: "local",
+  prefix: OLDER_RELEASE_PREFIX,
   onError: report,
 });
 

@@ -68,7 +68,7 @@ Builds a storage over `localStorage`, with the adapter supplied for you.
 
 **Throws:** `StorageSchemaError` if `prefix` is empty, `readUnprefixed` is asked for without one, or the names a prefix gives clash.
 
-**Returns:** `SyncPlatformStorage<Definition>` — the asynchronous API plus `getSync`, `getManySync`, `setSync`, `setManySync`, `updateSync`, `removeSync`, `removeManySync`, `hasSync` and `clearSync`.
+**Returns:** `SyncPlatformStorage<Definition>` — the asynchronous API plus `getSync`, `getManySync`, `setSync`, `setManySync`, `updateSync`, `removeSync`, `removeManySync`, `hasSync`, `clearSync`, `migrateSync` and `storedVersionSync`.
 
 ```ts
 const storage = createLocalStorage({

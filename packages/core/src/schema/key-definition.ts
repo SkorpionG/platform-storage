@@ -92,6 +92,15 @@ export interface KeyOptions<Schema extends StandardSchemaV1, InvalidResult = Sch
 /** The logical keys a schema declares. */
 export type KeyOf<Definition> = Extract<keyof Definition, string>;
 
+/** The logical keys a schema declares with `defineVersions`, which are the only ones that store a version. */
+export type VersionedKeyOf<Definition> = {
+  [Key in KeyOf<Definition>]: Definition[Key] extends {
+    readonly versions: ReadonlyArray<KeyVersion>;
+  }
+    ? Key
+    : never;
+}[KeyOf<Definition>];
+
 /**
  * What `get` returns for one key.
  *

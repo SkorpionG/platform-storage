@@ -14,7 +14,7 @@ import { Explain } from "../components/prose";
 import { usePalette } from "../hooks/use-palette";
 import { useStoredKeys } from "../hooks/use-stored-keys";
 import { plantText, readEverything } from "../store/raw";
-import { local, recovering, tour } from "../store/storages";
+import { local, older, recovering, tour } from "../store/storages";
 import { MONO, RADIUS } from "../theme";
 
 const FOREIGN_KEY = "analytics:session";
@@ -143,6 +143,7 @@ export function ClearPanel() {
                 await local.clear("everything");
                 notifyStorageChanged(recovering);
                 notifyStorageChanged(tour);
+                notifyStorageChanged(older);
               })
             }
           />

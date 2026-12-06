@@ -61,6 +61,7 @@ export type {
   KeyOptions,
   KeyVersion,
   SetValue,
+  VersionedKeyOf,
 } from "./schema/key-definition";
 export { isStorageSchema, SCHEMA_BRAND } from "./schema/storage-schema";
 export type {
@@ -76,12 +77,16 @@ export type { SerializationDirection, Serializer } from "./serializer/serializer
 export { CLEAR_TARGET } from "./storage/clear-targets";
 export type { ClearTarget, ClearTargets } from "./storage/clear-targets";
 export { createStorage } from "./storage/create-storage";
+export { MIGRATE_STATUS, migrateValue } from "./storage/migrate";
+export type { MigrateOutcome, MigrateStatus } from "./storage/migrate";
 export type {
   CreateStorageOptions,
   CreateStorageResult,
   GetManyOptions,
   GetManyResult,
   GetOptions,
+  MigrateOptions,
+  MigrateReport,
   SetManyValues,
   PlatformStorage,
   StorageChange,

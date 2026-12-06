@@ -4,6 +4,8 @@ import * as z from "zod";
 import {
   createWebExtensionStorage,
   defineStorageSchema,
+  MIGRATE_STATUS,
+  migrateValue,
   WEB_EXTENSION_STORAGE_AREA,
   webExtensionStorageAdapter,
   passthroughSerializer,
@@ -26,6 +28,8 @@ const schema = defineStorageSchema({
 describe("@platform-storage/webextension entry point", () => {
   it("re-exports the core API, so an app installs one package", () => {
     expectTypeOf(passthroughSerializer).toEqualTypeOf<Serializer<JsonValue>>();
+    expectTypeOf(migrateValue).toBeFunction();
+    expectTypeOf(MIGRATE_STATUS.Migrated).toEqualTypeOf<"migrated">();
   });
 
   it("derives the area union from the constant that names them", () => {
@@ -63,6 +67,7 @@ describe("createWebExtensionStorage", () => {
 
     expectTypeOf(storage).toEqualTypeOf<PlatformStorage<typeof schema.definition>>();
     expectTypeOf(storage).not.toHaveProperty("getSync");
+    expectTypeOf(storage).not.toHaveProperty("migrateSync");
 
     // The README claims this is a compile error, because an area only ever answers later.
     // @ts-expect-error - there is no synchronous half on a storage over an extension area

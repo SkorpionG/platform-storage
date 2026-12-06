@@ -14,6 +14,8 @@ import {
   isSyncStorageAdapter,
   jsonSerializer,
   memoryAdapter,
+  MIGRATE_STATUS,
+  migrateValue,
   passthroughSerializer,
   STORAGE_ERROR_CODE,
   STORAGE_OPERATION,
@@ -26,6 +28,9 @@ import type {
   InvalidPolicy,
   JsonValue,
   KeyDefinition,
+  MigrateOutcome,
+  MigrateReport,
+  MigrateStatus,
   StorageAdapter,
   Serializer,
   StorageErrorCode,
@@ -34,6 +39,7 @@ import type {
   SyncPlatformStorage,
   SyncStorageAdapter,
   VersionChain,
+  VersionedKeyOf,
 } from "../index";
 import { themeSchema } from "../../tests/fixtures/schemas";
 
@@ -63,6 +69,7 @@ describe("@platform-storage/core entry point", () => {
     expectTypeOf(Object.values(STORAGE_OPERATION)).toEqualTypeOf<Array<StorageOperation>>();
     expectTypeOf(Object.values(INVALID_POLICY)).toEqualTypeOf<Array<InvalidPolicy>>();
     expectTypeOf(Object.values(CLEAR_TARGET)).toEqualTypeOf<Array<ClearTarget>>();
+    expectTypeOf(Object.values(MIGRATE_STATUS)).toEqualTypeOf<Array<MigrateStatus>>();
     expectTypeOf(DEFAULT_INVALID_POLICY).toEqualTypeOf<InvalidPolicy>();
   });
 
@@ -73,6 +80,23 @@ describe("@platform-storage/core entry point", () => {
     expectTypeOf(storage.getSync("theme")).toEqualTypeOf<"light" | "dark">();
     // @ts-expect-error - "nope" is not one of the declared keys
     void storage.get("nope");
+  });
+
+  it("publishes migrating up front: the method, its report and the standalone runner", () => {
+    const versioned = defineStorageSchema({
+      layout: defineVersions(themeSchema),
+      theme: { schema: themeSchema },
+    });
+    const storage = createStorage({ schema: versioned, adapter: memoryAdapter() });
+
+    expectTypeOf(storage.migrate({ keys: ["layout"] })).toEqualTypeOf<
+      Promise<MigrateReport<"layout">>
+    >();
+    expectTypeOf<MigrateReport<"layout">["layout"]>().toEqualTypeOf<MigrateOutcome>();
+    expectTypeOf<VersionedKeyOf<typeof versioned.definition>>().toEqualTypeOf<"layout">();
+    expectTypeOf(migrateValue(versioned, "layout", "dark")).toEqualTypeOf<
+      Promise<"light" | "dark">
+    >();
   });
 
   it("accepts one clear target, or a list that leaves out everything", () => {
@@ -114,7 +138,6 @@ describe("what the entry point deliberately withholds", () => {
     expectTypeOf(entry).not.toHaveProperty("createWatchers");
     expectTypeOf(entry).not.toHaveProperty("decodeWire");
     expectTypeOf(entry).not.toHaveProperty("isSameWire");
-    expectTypeOf(entry).not.toHaveProperty("ignoreFailure");
     expectTypeOf(entry).not.toHaveProperty("copyValue");
     expectTypeOf(entry).not.toHaveProperty("wrapEnvelope");
     expectTypeOf(entry).not.toHaveProperty("unwrapStored");
@@ -122,6 +145,9 @@ describe("what the entry point deliberately withholds", () => {
     expectTypeOf(entry).not.toHaveProperty("checkStoredNames");
     expectTypeOf(entry).not.toHaveProperty("readClearTargets");
     expectTypeOf(entry).not.toHaveProperty("planClear");
+    expectTypeOf(entry).not.toHaveProperty("decodeStored");
+    expectTypeOf(entry).not.toHaveProperty("catchFailure");
+    expectTypeOf(entry).not.toHaveProperty("unversionedKey");
   });
 });
 

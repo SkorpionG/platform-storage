@@ -16,13 +16,11 @@ A key that declares versions is the one exception, because it has to record its 
 
 `createStorage` and every platform factory take one `fallback`, which covers a browser storage that has to work on a server. A list, trying each adapter in turn, would cover a third choice such as `localStorage`, then `sessionStorage`, then memory. It needs each adapter's wire type checked against the others through tuple types, an answer to which adapter was chosen that `chosen()` cannot give for more than two halves, and a rule that the storage answers immediately only when every adapter does.
 
-### Migrating everything up front
-
-Versioned keys migrate when they are read, so a key nothing reads stays as it was. A pass over the whole storage at startup, and a way to inspect a stored version, would serve tooling and tests. It has to define what happens when one key fails partway through.
-
 ### Migrations across keys
 
-Splitting one key into two, merging two into one, or moving a value between them. None is key-local, so it needs a pass over the whole storage rather than a lazy per-key one, and somewhere to record how far that pass has run. Separate from versioned keys, which each see one key at a time.
+Splitting one key into two, merging two into one, or moving a value between them. None is key-local, so it needs a pass over the whole storage rather than a lazy per-key one, and somewhere to record how far that pass has run. `migrate` is the natural place to run it, but today it sees one key at a time, as versioned keys do.
+
+The pass would check every step and write only once all of it has succeeded, so a failure partway leaves nothing half-moved; a backend without transactions narrows that window rather than closing it. It runs before any key's own chain, since it decides which key a value lives under.
 
 ### Devtools
 
@@ -52,6 +50,10 @@ A serializer boundary is the natural seam. Needs care around key management, whi
 
 An adapter over `document.cookie`, for a small value that has to be shared across subdomains or reach a server. A cookie holds far less than the other backends, expires, and needs its domain and lifetime configured, so it would not simply be another `Storage`.
 
+### More backends
+
+IndexedDB in the web package, and MMKV or Expo SecureStore beside AsyncStorage. IndexedDB holds structured values rather than text and answers through transactions, so it is an adapter of its own rather than another `Storage`. SecureStore limits a value's size and the characters a key may use, and promises secrecy the rest of the API does not, so it needs its own semantics rather than a thin wrapper.
+
 ## React
 
 ### Suspense for the asynchronous hooks
@@ -76,6 +78,10 @@ Until there is one, policy belongs where it already works — on the key, or on 
 
 ## Tooling
 
+### A newer oxlint
+
+The lockfile holds oxlint at the version this code was written against. A newer release in the same range applies `explicit-function-return-type` to arrow functions inside object literals too, and fails a few dozen places across the published packages that the current one accepts. Moving up is adding those return types, in a change of its own.
+
 ### Type-aware linting
 
 oxlint gains type-aware rules through a companion tracking the TypeScript 7 line, and this repository pins TypeScript 6. Every package already has its own `tsconfig.json`, so enabling them later is a config change.
@@ -97,3 +103,23 @@ The rule is checked when a storage is built. A union type would catch it while t
 ### Isolated declarations
 
 `isolatedDeclarations` would enforce explicit types on every export and unlock a faster declaration-emit path. Left off while the generic-heavy core types are still being written, since the two interact badly during design churn.
+
+## Examples
+
+### A scripted pass over the Expo app
+
+Every screen of the Expo app has been checked by hand. Android can be driven from a terminal through `adb`, and the iOS simulator cannot without an accessibility grant, so a tool such as Maestro would be what scripts both.
+
+### A SvelteKit or Nuxt app
+
+A demonstration outside React, which is what would show the core is genuinely framework-agnostic rather than only designed to be.
+
+### An Electron renderer
+
+The web package claims Electron renderers, and nothing exercises one. A third React DOM app would also reopen the rule in `examples/AGENTS.md` against a shared package for platform-agnostic panels.
+
+## Repository
+
+### A contributing guide
+
+`CONTRIBUTING.md`, once outside contributions are wanted. Until then the `AGENTS.md` files are the guide.

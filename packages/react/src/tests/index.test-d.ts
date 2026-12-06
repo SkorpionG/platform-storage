@@ -87,6 +87,7 @@ describe("@platform-storage/react entry point", () => {
   it("re-exports nothing from core, because a platform package already provides it", () => {
     expectTypeOf<typeof entry>().not.toHaveProperty("defineStorageSchema");
     expectTypeOf<typeof entry>().not.toHaveProperty("createStorage");
+    expectTypeOf<typeof entry>().not.toHaveProperty("migrateValue");
     expectTypeOf<typeof entry>().not.toHaveProperty("PlatformStorageError");
   });
 });

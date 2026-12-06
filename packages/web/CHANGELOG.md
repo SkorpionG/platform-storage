@@ -1,5 +1,22 @@
 # @platform-storage/web
 
+## 0.10.0
+
+### Minor Changes
+
+- `storage.migrate()` brings every key up to date at once, rather than when each is next read, and answers with a report: for each key, whether it was `migrated` from one version to another, `moved` from a `readFrom` name or a name from before the prefix, `recovered`, already `current`, `missing`, or `failed` with the error. Each key is read as `get` reads it and what that read would save is saved, with the same guarantees: a save takes its key's turn and checks the stored data first, so it never overwrites a newer write made through the same storage. Nothing is deleted or thrown for the data it finds, whatever the invalid-data policy, and a save that failed on an earlier read is tried again. Where a value moved from an old name but the backend refused to remove an old name afterwards, the line carries the refusal as `cleanupError`, naming what is left behind. It rejects only where the backend cannot be read, a key is not declared, or a validator throws. `migrate({ keys })` limits it to the keys listed, and the report is typed to them. `migrateSync` is the synchronous half.
+
+  `storage.storedVersion(key)` answers the version a versioned key is stored at, or `undefined` where nothing is stored, without changing anything. It takes only keys declared with `defineVersions`. `storedVersionSync` is the synchronous half.
+
+  `migrateValue(schema, key, stored)` runs a versioned key's steps over a fixture with no storage at all, for testing a migration. It answers with the latest value, or rejects with the error a read would report.
+
+  Adds `MIGRATE_STATUS` and the `MigrateStatus`, `MigrateOutcome`, `MigrateOptions`, `MigrateReport` and `VersionedKeyOf` types. `STORAGE_OPERATION` gains `migrate` and `storedVersion`.
+
+### Patch Changes
+
+- Updated dependencies
+  - @platform-storage/core@0.10.0
+
 ## 0.9.0
 
 ### Minor Changes

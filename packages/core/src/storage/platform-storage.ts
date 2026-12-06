@@ -1,11 +1,12 @@
 import type { StorageAdapter, SyncStorageAdapter, WireOf } from "../adapter/adapter";
 import type { FallbackOption } from "../adapter/with-fallback";
 import type { PlatformStorageError } from "../errors/errors";
-import type { GetResult, KeyOf, SetValue } from "../schema/key-definition";
+import type { GetResult, KeyOf, SetValue, VersionedKeyOf } from "../schema/key-definition";
 import type { StorageSchema, StorageSchemaDefinition } from "../schema/storage-schema";
 import type { Serializer } from "../serializer/serializer";
 import type { ClearTargets } from "./clear-targets";
 import type { InvalidPolicy, OnInvalid } from "./invalid-policy";
+import type { MigrateOutcome } from "./migrate";
 
 /** What a single `get` accepts, on top of the key. */
 export interface GetOptions<Definition> {
@@ -37,6 +38,21 @@ export type GetManyResult<
   Key extends KeyOf<Definition>,
 > = {
   readonly [Each in Key]: GetResult<Definition[Each]>;
+};
+
+/** What `migrate` accepts. */
+export interface MigrateOptions<Key extends string> {
+  /** The keys to bring up to date, each once however often it is listed. Leave it out for every declared key. */
+  readonly keys?: ReadonlyArray<Key> | undefined;
+}
+
+/**
+ * What `migrate` answers with: each key it was asked about, and what it found and did there.
+ *
+ * Typed from the keys given, as {@link GetManyResult} is, so pass them as a literal list.
+ */
+export type MigrateReport<Key extends string> = {
+  readonly [Each in Key]: MigrateOutcome;
 };
 
 /** What `setMany` accepts: any of the declared keys, each with a value its schema accepts. */
@@ -158,6 +174,29 @@ export interface PlatformStorage<Definition extends StorageSchemaDefinition> {
    */
   clear(target?: ClearTargets): Promise<void>;
 
+  /**
+   * Brings every key up to date now, rather than when each is next read, and says what it did.
+   *
+   * Each key is read as `get` reads it, and what that read would save is saved: a versioned key's older value is brought forward and rewritten in place, a value found under a `readFrom` name or a name from before the prefix moves to the current name, and `recover` repairs. One call fetches every name, and each save takes its key's turn and checks the stored data has not changed first, so a write made through this storage, or one already stored when the check runs, wins. A write from another storage or context that lands between that check and the save can still be overwritten on a backend that answers later, since no backend offers an atomic check-and-write.
+   *
+   * Nothing is ever deleted or thrown for the data it finds: whatever cannot be brought forward is left as it was and reported as `failed`, whatever the invalid-data policy, and `onError` is told. A save that failed on an earlier read is tried again. Where a value moved from an old name but the backend refused to remove an old name afterwards, its line says so through `cleanupError`, whose `physicalKey` names the name left behind.
+   *
+   * The storage announces nothing, since no key's value changes. A backend that reports its own writes, such as an extension area, still reports a value moved from an old name, which arrives as the key going from empty to its value, as it does when a read moves one.
+   *
+   * Rejects only where the backend cannot be read at all, a key is not declared, or a validator throws, which is a bug rather than data and rejects `get` the same way.
+   */
+  migrate<Key extends KeyOf<Definition> = KeyOf<Definition>>(
+    options?: MigrateOptions<Key>,
+  ): Promise<MigrateReport<Key>>;
+  /**
+   * The version a versioned key is stored at, without changing anything.
+   *
+   * Looks where a read would, the current name first and then the old ones. A value stored before the key had versions is version 1, and nothing stored is `undefined`. The value inside is not validated, so a value that would fail still answers with its version.
+   *
+   * Rejects with `StorageSerializationError` where the stored text cannot be parsed.
+   */
+  storedVersion(key: VersionedKeyOf<Definition>): Promise<number | undefined>;
+
   /** The name the backend stores this key under, the storage's `prefix` included, for tooling that has to address it directly. */
   physicalKey(key: KeyOf<Definition>): string;
 
@@ -209,6 +248,10 @@ export interface SyncStorageMethods<Definition extends StorageSchemaDefinition> 
   removeManySync(keys: ReadonlyArray<KeyOf<Definition>>): void;
   hasSync(key: KeyOf<Definition>): boolean;
   clearSync(target?: ClearTargets): void;
+  migrateSync<Key extends KeyOf<Definition> = KeyOf<Definition>>(
+    options?: MigrateOptions<Key>,
+  ): MigrateReport<Key>;
+  storedVersionSync(key: VersionedKeyOf<Definition>): number | undefined;
 }
 
 /** A storage whose backend can also answer immediately, so it carries `getSync` and its siblings as well. */

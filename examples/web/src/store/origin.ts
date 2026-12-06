@@ -2,10 +2,10 @@ import { storedNamesOf } from "@examples/schema";
 import { subscribeToStorage } from "@platform-storage/react";
 import { isSyncStorageAdapter } from "@platform-storage/web";
 
-import { adopting, local, teamA, teamB, tour } from "./storage";
+import { adopting, local, older, teamA, teamB, tour } from "./storage";
 
 /* Every storage on this page that stores in `localStorage`, so the inspector can tell their names from anything else on the origin. */
-const OURS = storedNamesOf([local, teamA, teamB, adopting, tour]);
+const OURS = storedNamesOf([local, teamA, teamB, adopting, tour, older]);
 
 export interface OriginEntry {
   readonly key: string;
@@ -55,6 +55,7 @@ export function subscribeToOrigin(listener: () => void): () => void {
     subscribeToStorage(teamB, changed),
     subscribeToStorage(adopting, changed),
     subscribeToStorage(tour, changed),
+    subscribeToStorage(older, changed),
   ];
 
   return () => {

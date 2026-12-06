@@ -9,6 +9,7 @@ import { ClearPanel } from "./panels/clear-panel";
 import { CorruptPanel } from "./panels/corrupt-panel";
 import { EventLog } from "./panels/event-log";
 import { Inspector } from "./panels/inspector";
+import { MigratePanel } from "./panels/migrate-panel";
 import { MigrationPanel } from "./panels/migration-panel";
 import { OtherContextsPanel } from "./panels/other-contexts-panel";
 import { QuotaPanel } from "./panels/quota-panel";
@@ -37,6 +38,7 @@ const SECTIONS: ReadonlyArray<TabDefinition> = [
     <>
       <CorruptPanel />
       <MigrationPanel />
+      <MigratePanel />
       <QuotaPanel />
     </>,
   ),

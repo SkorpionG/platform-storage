@@ -39,6 +39,8 @@ describe("STORAGE_OPERATION", () => {
       Has: "has",
       Clear: "clear",
       Update: "update",
+      Migrate: "migrate",
+      StoredVersion: "storedVersion",
       GetMany: "getMany",
       SetMany: "setMany",
       RemoveMany: "removeMany",
